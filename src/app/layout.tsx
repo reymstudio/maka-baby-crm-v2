@@ -16,7 +16,10 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "MÄKA Baby CRM v3",
+  title: {
+    template: "%s | MÄKA Baby CRM",
+    default: "MÄKA Baby CRM",
+  },
   description: "Sistema de gestión para MÄKA Baby",
 };
 
@@ -28,6 +31,12 @@ export default function RootLayout({
   return (
     <html lang="es" className={`${playfairDisplay.variable} ${plusJakartaSans.variable}`}>
       <body className="font-sans">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-3 focus:bg-white focus:text-primary focus:font-semibold focus:rounded-xl focus:shadow-lg"
+        >
+          Saltar al contenido principal
+        </a>
         <AuthProvider>
           {children}
         </AuthProvider>

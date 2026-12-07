@@ -3,7 +3,7 @@ export const APP_CONFIG = {
   version: '2.0.0',
   defaultRole: 'Vendedor' as const,
   businessTimeZone: 'America/Bogota',
-  passwordMinLength: 8,
+  passwordMinLength: 12,
   sessionCookieName: 'maka_session',
   pageSize: 100,
 } as const;

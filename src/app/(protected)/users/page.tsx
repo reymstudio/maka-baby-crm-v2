@@ -19,7 +19,7 @@ import {
   updateProfile,
   signOut,
 } from 'firebase/auth';
-import { USER_ROLES } from '@/config/app.config';
+import { APP_CONFIG, USER_ROLES } from '@/config/app.config';
 import { useStore } from '@/hooks/useStore';
 import { useAuth } from '@/context/AuthContext';
 import { userService } from '@/services/firebase.service';
@@ -456,14 +456,14 @@ export default function UsersPage() {
                   htmlFor="userPassword"
                   className="text-xs font-semibold text-muted ml-1"
                 >
-                  Contraseña (mín. 8 caracteres, letras y números) *
+                  Contraseña (mín. {APP_CONFIG.passwordMinLength} caracteres, letras y números) *
                 </label>
                 <div className="relative">
                   <input
                     id="userPassword"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="new-password"
-                    minLength={8}
+                    minLength={APP_CONFIG.passwordMinLength}
                     className="form-control pr-12"
                     required
                     value={formData.password}

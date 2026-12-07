@@ -86,7 +86,8 @@ test('Fase 1 Backend — validateSaleInput protege invariantes financieros y fec
 test('Fase 1 Backend — validateClientInput y validatePasswordPolicy aplican reglas estrictas', () => {
   assert.notEqual(validatePasswordPolicy('123456'), null);
   assert.notEqual(validatePasswordPolicy('soloLetrasLargas'), null);
-  assert.equal(validatePasswordPolicy('Segura2026'), null);
+  assert.notEqual(validatePasswordPolicy('Segura2026'), null); // 10 caracteres: bajo el mínimo de 12
+  assert.equal(validatePasswordPolicy('SeguraMaka2026'), null);
 
   const badPhone = validateClientInput({
     name: 'María',

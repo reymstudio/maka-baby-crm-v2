@@ -1,3 +1,5 @@
+import { APP_CONFIG } from '@/config/app.config';
+
 export function getFriendlyFirebaseError(
   err: unknown,
   fallback = 'Ocurrió un error inesperado. Intenta nuevamente.'
@@ -14,7 +16,7 @@ export function getFriendlyFirebaseError(
       case 'auth/email-already-in-use':
         return 'Este correo electrónico ya se encuentra registrado.';
       case 'auth/weak-password':
-        return 'La contraseña es demasiado débil. Usa al menos 8 caracteres con letras y números.';
+        return `La contraseña es demasiado débil. Usa al menos ${APP_CONFIG.passwordMinLength} caracteres con letras y números.`;
       case 'auth/requires-recent-login':
         return 'Por seguridad, vuelve a iniciar sesión o confirma tu contraseña actual antes de cambiar tu clave.';
       case 'auth/too-many-requests':

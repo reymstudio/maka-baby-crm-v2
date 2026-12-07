@@ -17,7 +17,7 @@ import {
   EyeOff,
   Truck,
 } from 'lucide-react';
-import { USER_ROLES } from '@/config/app.config';
+import { APP_CONFIG, USER_ROLES } from '@/config/app.config';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/hooks/useStore';
 import { auth, db } from '@/lib/firebase';
@@ -324,7 +324,7 @@ export default function SettingsPage() {
               htmlFor="profileNewPassword"
               className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
             >
-              <Lock className="w-4 h-4" /> Nueva Contraseña (mín. 8 caracteres, letras y números)
+              <Lock className="w-4 h-4" /> Nueva Contraseña (mín. {APP_CONFIG.passwordMinLength} caracteres, letras y números)
             </label>
             <div className="relative">
               <input
@@ -336,7 +336,7 @@ export default function SettingsPage() {
                 value={newPassword}
                 disabled={isReadOnlyRole || loadingProfile}
                 onChange={(e) => setNewPassword(e.target.value)}
-                minLength={8}
+                minLength={APP_CONFIG.passwordMinLength}
               />
               {newPassword && (
                 <button
