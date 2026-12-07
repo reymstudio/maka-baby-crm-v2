@@ -1,116 +1,48 @@
-# Estructura del Proyecto - MÄKA Baby CRM
+# Estructura del Proyecto — MÄKA Baby CRM v2
 
-## Visión General
+Arquitectura basada en **Next.js 16 (App Router)**, **React 19**, **TypeScript 5 (strict + `noUncheckedIndexedAccess`)**, **Firebase 12** y **Tailwind CSS v4**.
 
-Este proyecto sigue una arquitectura basada en características (feature-based) que organiza el código por funcionalidad en lugar de tipo de archivo, mejorando la mantenibilidad y escalabilidad.
-
-## Estructura de Directorios
-
-```
+```text
 src/
-├── app/                    # Next.js App Router - Páginas y rutas
-│   ├── dashboard/         # Página principal del dashboard
-│   ├── clients/           # Gestión de clientes
-│   ├── sales/             # Gestión de ventas
-│   ├── users/             # Gestión de usuarios
-│   ├── settings/          # Configuración y perfil
-│   ├── login/             # Autenticación
-│   └── register/          # Registro de usuarios
-│
-├── components/            # Componentes React reutilizables
-│   ├── ui/               # Componentes de UI base (Button, Input, Card)
-│   ├── layout/           # Componentes de layout (Sidebar, DashboardLayout)
-│   └── sales/            # Componentes específicos de ventas
-│
-├── config/               # Configuración de la aplicación
-│   ├── firebase.config.ts  # Configuración de Firebase
-│   └── app.config.ts       # Constantes y configuración general
-│
-├── context/              # Contextos de React (AuthContext)
-│
-├── features/             # Características organizadas por dominio
-│   ├── auth/             # Autenticación y autorización
-│   ├── dashboard/        # Componentes y lógica del dashboard
-│   ├── clients/          # Feature de clientes
-│   ├── sales/            # Feature de ventas
-│   └── users/            # Feature de usuarios
-│
-├── hooks/                # Custom React hooks
-│   └── useStore.ts       # Hook principal para gestión de datos
-│
-├── lib/                  # Utilidades y configuraciones de librerías
-│   ├── firebase.ts       # Inicialización de Firebase
-│   ├── utils.ts          # Funciones utilitarias (cn, formatCurrency, etc.)
-│
-├── services/             # Servicios y capa de datos
-│   └── firebase.service.ts  # Operaciones CRUD centralizadas
-│
-└── types/                # Tipos TypeScript
-    └── index.ts          # Definiciones de tipos principales
-```
-
-## Principios de Arquitectura
-
-### 1. Separación de Responsabilidades
-
-- **components/**: Componentes UI puros y de presentación
-- **features/**: Lógica de negocio específica por dominio
-- **services/**: Capa de acceso a datos (Firebase)
-- **hooks/**: Estado y lógica reactiva compartida
-
-### 2. Reutilización
-
-- Componentes UI en `components/ui/` son genéricos y reutilizables
-- Hooks personalizados encapsulan lógica compleja
-- Servicios centralizan operaciones de Firebase
-
-### 3. Tipado Fuerte
-
-- Todos los tipos definidos en `types/index.ts`
-- Uso consistente de TypeScript en todo el proyecto
-
-### 4. Optimización de Rendimiento
-
-- Memoización con `useMemo` y `useCallback`
-- Queries optimizadas de Firestore con `orderBy`
-- Carga diferida de componentes
-
-## Migración desde Estructura Anterior
-
-La estructura anterior era más plana:
-
-```
-# ANTES
-src/
-├── components/layout/
-├── components/sales/
-├── hooks/
-├── lib/
+├── proxy.ts                       # Frontera de servidor Next.js 16 (valida cookie HttpOnly maka_session)
+├── app/
+│   ├── layout.tsx                 # RootLayout (fuentes, metadatos, Skip Link y AuthProvider)
+│   ├── page.tsx                   # Redirección raíz -> /dashboard
+│   ├── error.tsx                  # Error boundary de segmentos de ruta (unstable_retry)
+│   ├── global-error.tsx           # Error boundary global de RootLayout
+│   ├── not-found.tsx              # Vista 404 personalizada
+│   ├── globals.css                # Tokens @theme, @layer components y reglas @media print
+│   ├── api/
+│   │   └── auth/session/route.ts  # Gestión de cookie HttpOnly verificada contra Identity Toolkit
+│   ├── login/page.tsx             # Inicio de sesión y recuperación de contraseña
+│   ├── register/page.tsx          # Redirección server-side -> /login (registro público cerrado)
+│   └── (protected)/               # Route Group autenticado con persistencia de layout y caché
+│       ├── layout.tsx             # Monta DashboardLayout + Sidebar + StoreProvider una sola vez
+│       ├── dashboard/page.tsx     # KPIs mensuales/anuales, actividad reciente y resumen anual
+│       ├── clients/page.tsx       # Directorio de clientes con archivado seguro (integridad fiscal)
+│       ├── sales/page.tsx         # Facturación, pagos locales (America/Bogota) e impresión bajo demanda
+│       ├── users/page.tsx         # Gestión de usuarios y revocación (exclusivo Super Admin)
+│       └── settings/page.tsx      # Perfil con reautenticación y configuración de remitente
+├── components/
+│   ├── layout/                    # DashboardLayout y Sidebar accesible
+│   ├── sales/                     # SaleForm y PrintView (factura y etiqueta sin PII hardcodeada)
+│   └── ui/                        # Componentes reutilizables (Modal accesible con trampa de foco)
+├── config/
+│   └── app.config.ts              # Constantes de dominio, roles, estados y zona horaria
 ├── context/
+│   ├── AuthContext.tsx            # Autenticación fail-closed con perfil reactivo y cookie de sesión
+│   └── StoreContext.tsx           # Estado compartido de Firestore con límites y clientMap O(1)
+├── hooks/
+│   └── useStore.ts                # Hook público consumidor de StoreContext
+├── lib/
+│   ├── firebase.ts                # Inicialización segura HMR de Firebase + App Check opcional
+│   ├── firebase-errors.ts         # Traductor centralizado de errores Firebase al español
+│   ├── dashboard-metrics.ts       # Motor puro de métricas y KPIs del Dashboard
+│   ├── session.ts                 # Verificación estructural de claims JWT de Firebase
+│   ├── utils.ts                   # Formateadores COP y fechas en zona America/Bogota
+│   └── validation.ts              # Validación y sanitización estricta de ventas, clientes y claves
+├── services/
+│   └── firebase.service.ts        # Capa unificada de acceso a datos y folios transaccionales
 └── types/
+    └── index.ts                   # Contratos TypeScript derivados de constantes de dominio
 ```
-
-Ahora está organizada por características para mejor escalabilidad.
-
-## Guía Rápida
-
-### Añadir nueva característica
-
-1. Crear carpeta en `features/[nombre]/`
-2. Añadir tipos si son necesarios en `types/`
-3. Crear servicios en `services/` si necesita acceso a datos
-4. Crear componentes en `components/`
-5. Usar hooks para estado compartido
-
-### Modificar componente existente
-
-- Componentes UI → `components/ui/`
-- Componentes específicos → `components/[feature]/`
-- Layouts → `components/layout/`
-
-## Convenciones de Nomenclatura
-
-- Archivos: PascalCase para componentes, camelCase para utilidades
-- Carpetas: minúsculas con guiones si es necesario
-- Tipos: PascalCase interfaces y types
-- Constantes: UPPER_SNAKE_CASE

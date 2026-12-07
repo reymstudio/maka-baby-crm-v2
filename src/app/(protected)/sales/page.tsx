@@ -30,6 +30,7 @@ import { isValidLocalDateString } from '@/lib/validation';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import type { Client, Sale, SaleStatus } from '@/types';
 import { SaleForm } from '@/components/sales/SaleForm';
+import { Modal } from '@/components/ui/Modal';
 
 const PrintView = dynamic(
   () => import('@/components/sales/PrintView').then((mod) => mod.PrintView),
@@ -90,18 +91,6 @@ export default function SalesPage() {
   const isVendedor = user?.role === USER_ROLES.VENDEDOR;
   const canCreate = isAdmin || isVendedor;
   const canEditOrDelete = isAdmin;
-
-  useEffect(() => {
-    if (!isPaymentModalOpen && !confirmAction) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (!isUpdatingPayment) setIsPaymentModalOpen(false);
-        if (!pendingSaleId) setConfirmAction(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isPaymentModalOpen, isUpdatingPayment, confirmAction, pendingSaleId]);
 
   useEffect(() => {
     if (!printData) return;
@@ -743,116 +732,102 @@ export default function SalesPage() {
       )}
 
       {isPaymentModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="payment-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => !isUpdatingPayment && setIsPaymentModalOpen(false)}
+        <Modal
+          labelledBy="payment-modal-title"
+          onClose={() => !isUpdatingPayment && setIsPaymentModalOpen(false)}
+          className="rounded-3xl max-w-sm p-6 sm:p-8"
         >
-          <div
-            className="bg-white rounded-3xl w-full max-w-sm p-6 sm:p-8 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="payment-modal-title" className="text-xl font-bold mb-4 text-main">
-              Registrar Pago
-            </h2>
-            {paymentError && (
-              <div
-                role="alert"
-                className="mb-4 p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs"
-              >
-                {paymentError}
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <label htmlFor="paymentDateInput" className="text-sm font-semibold text-muted">
-                Fecha de Pago *
-              </label>
-              <input
-                id="paymentDateInput"
-                type="date"
-                required
-                className="form-control"
-                value={paymentDate}
-                onChange={(e) => setPaymentDate(e.target.value)}
-              />
+          <h2 id="payment-modal-title" className="text-xl font-bold mb-4 text-main">
+            Registrar Pago
+          </h2>
+          {paymentError && (
+            <div
+              role="alert"
+              className="mb-4 p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs"
+            >
+              {paymentError}
             </div>
-            <div className="flex justify-end gap-3 mt-6">
-              <button
-                type="button"
-                disabled={isUpdatingPayment}
-                onClick={() => setIsPaymentModalOpen(false)}
-                className="btn btn-ghost h-11"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={isUpdatingPayment || !paymentDate}
-                onClick={handleConfirmPayment}
-                className="btn btn-primary h-11"
-              >
-                {isUpdatingPayment ? 'Guardando...' : 'Confirmar'}
-              </button>
-            </div>
+          )}
+          <div className="space-y-1.5">
+            <label htmlFor="paymentDateInput" className="text-sm font-semibold text-muted">
+              Fecha de Pago *
+            </label>
+            <input
+              id="paymentDateInput"
+              type="date"
+              required
+              className="form-control"
+              value={paymentDate}
+              onChange={(e) => setPaymentDate(e.target.value)}
+            />
           </div>
-        </div>
+          <div className="flex justify-end gap-3 mt-6">
+            <button
+              type="button"
+              disabled={isUpdatingPayment}
+              onClick={() => setIsPaymentModalOpen(false)}
+              className="btn btn-ghost h-11"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={isUpdatingPayment || !paymentDate}
+              onClick={handleConfirmPayment}
+              className="btn btn-primary h-11"
+            >
+              {isUpdatingPayment ? 'Guardando...' : 'Confirmar'}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {confirmAction && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-sale-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => !pendingSaleId && setConfirmAction(null)}
+        <Modal
+          labelledBy="confirm-sale-title"
+          onClose={() => !pendingSaleId && setConfirmAction(null)}
+          className="rounded-3xl max-w-md p-6 sm:p-8 space-y-4"
         >
-          <div
-            className="bg-white rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="confirm-sale-title" className="text-xl font-bold text-main">
-              {confirmAction.type === 'delete' && '¿Eliminar venta permanentemente?'}
-              {confirmAction.type === 'cancel' && '¿Anular esta venta?'}
-              {confirmAction.type === 'unpay' && '¿Marcar venta como Pendiente?'}
-              {confirmAction.type === 'restore' && '¿Restaurar venta anulada?'}
-            </h2>
-            <p className="text-sm text-muted">
-              {confirmAction.type === 'delete' &&
-                `La venta #${confirmAction.sale.saleNumber} se eliminará de forma permanente.`}
-              {confirmAction.type === 'cancel' &&
-                `La venta #${confirmAction.sale.saleNumber} quedará en estado Cancelado y no sumará en ingresos ni cartera.`}
-              {confirmAction.type === 'unpay' &&
-                `Se revertirá el pago registrado en la venta #${confirmAction.sale.saleNumber}.`}
-              {confirmAction.type === 'restore' &&
-                `La venta #${confirmAction.sale.saleNumber} volverá al estado Pendiente.`}
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                disabled={Boolean(pendingSaleId)}
-                onClick={() => setConfirmAction(null)}
-                className="btn btn-ghost h-11"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(pendingSaleId)}
-                onClick={executeConfirmAction}
-                className={cn(
-                  'btn h-11',
-                  confirmAction.type === 'delete'
-                    ? 'bg-danger text-white hover:opacity-90'
-                    : 'btn-primary'
-                )}
-              >
-                {pendingSaleId ? 'Procesando...' : 'Confirmar'}
-              </button>
-            </div>
+          <h2 id="confirm-sale-title" className="text-xl font-bold text-main">
+            {confirmAction.type === 'delete' && '¿Eliminar venta permanentemente?'}
+            {confirmAction.type === 'cancel' && '¿Anular esta venta?'}
+            {confirmAction.type === 'unpay' && '¿Marcar venta como Pendiente?'}
+            {confirmAction.type === 'restore' && '¿Restaurar venta anulada?'}
+          </h2>
+          <p className="text-sm text-muted">
+            {confirmAction.type === 'delete' &&
+              `La venta #${confirmAction.sale.saleNumber} se eliminará de forma permanente.`}
+            {confirmAction.type === 'cancel' &&
+              `La venta #${confirmAction.sale.saleNumber} quedará en estado Cancelado y no sumará en ingresos ni cartera.`}
+            {confirmAction.type === 'unpay' &&
+              `Se revertirá el pago registrado en la venta #${confirmAction.sale.saleNumber}.`}
+            {confirmAction.type === 'restore' &&
+              `La venta #${confirmAction.sale.saleNumber} volverá al estado Pendiente.`}
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              disabled={Boolean(pendingSaleId)}
+              onClick={() => setConfirmAction(null)}
+              className="btn btn-ghost h-11"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(pendingSaleId)}
+              onClick={executeConfirmAction}
+              className={cn(
+                'btn h-11',
+                confirmAction.type === 'delete'
+                  ? 'bg-danger text-white hover:opacity-90'
+                  : 'btn-primary'
+              )}
+            >
+              {pendingSaleId ? 'Procesando...' : 'Confirmar'}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {printData && printClient && (

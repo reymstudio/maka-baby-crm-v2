@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Plus,
   Trash2,
@@ -27,6 +27,7 @@ import { validatePasswordPolicy } from '@/lib/validation';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import { cn } from '@/lib/utils';
 import type { User, UserRole } from '@/types';
+import { Modal } from '@/components/ui/Modal';
 
 export default function UsersPage() {
   const { users, loading: storeLoading } = useStore();
@@ -46,18 +47,6 @@ export default function UsersPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [pageError, setPageError] = useState('');
-
-  useEffect(() => {
-    if (!isModalOpen && !userToRevoke) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (!submitting) setIsModalOpen(false);
-        if (!pendingUserId) setUserToRevoke(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen, submitting, userToRevoke, pendingUserId]);
 
   if (currentUser?.role !== USER_ROLES.SUPER_ADMIN) {
     return (
@@ -394,195 +383,182 @@ export default function UsersPage() {
       </div>
 
       {isModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="user-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => !submitting && setIsModalOpen(false)}
+        <Modal
+          labelledBy="user-modal-title"
+          onClose={() => !submitting && setIsModalOpen(false)}
+          overlayClassName="p-3 sm:p-4"
+          className="rounded-2xl sm:rounded-3xl max-w-md p-5 sm:p-6 max-h-[88vh] flex flex-col"
         >
-          <div
-            className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-md p-5 sm:p-6 shadow-2xl max-h-[88vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
+          <div className="flex justify-between items-center mb-3 sm:mb-4 shrink-0">
+            <h2 id="user-modal-title" className="text-lg sm:text-xl font-bold text-terracota">
+              {editingUser ? 'Editar Usuario' : 'Nuevo Usuario'}
+            </h2>
+            <button
+              type="button"
+              aria-label="Cerrar modal de usuario"
+              disabled={submitting}
+              onClick={() => setIsModalOpen(false)}
+              className="btn-icon"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {formError && (
+            <div
+              role="alert"
+              className="mb-3 p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs"
+            >
+              {formError}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col flex-1 min-h-0 space-y-3 overflow-y-auto pr-1"
           >
-            <div className="flex justify-between items-center mb-3 sm:mb-4 shrink-0">
-              <h2 id="user-modal-title" className="text-lg sm:text-xl font-bold text-terracota">
-                {editingUser ? 'Editar Usuario' : 'Nuevo Usuario'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Cerrar modal de usuario"
-                disabled={submitting}
-                onClick={() => setIsModalOpen(false)}
-                className="btn-icon"
-              >
-                <X className="w-5 h-5" />
-              </button>
+            <div className="space-y-1">
+              <label htmlFor="userName" className="text-xs font-semibold text-muted ml-1">
+                Nombre Completo *
+              </label>
+              <input
+                id="userName"
+                type="text"
+                className="form-control"
+                required
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              />
             </div>
 
-            {formError && (
-              <div
-                role="alert"
-                className="mb-3 p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs"
-              >
-                {formError}
+            <div className="space-y-1">
+              <label htmlFor="userEmail" className="text-xs font-semibold text-muted ml-1">
+                Email *{' '}
+                {editingUser && (
+                  <span className="font-normal text-[11px]">(no editable)</span>
+                )}
+              </label>
+              <input
+                id="userEmail"
+                type="email"
+                autoComplete="off"
+                className="form-control disabled:opacity-60 disabled:cursor-not-allowed"
+                required
+                disabled={Boolean(editingUser)}
+                value={formData.email}
+                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+              />
+            </div>
+
+            {!editingUser && (
+              <div className="space-y-1">
+                <label
+                  htmlFor="userPassword"
+                  className="text-xs font-semibold text-muted ml-1"
+                >
+                  Contraseña (mín. 8 caracteres, letras y números) *
+                </label>
+                <div className="relative">
+                  <input
+                    id="userPassword"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    minLength={8}
+                    className="form-control pr-12"
+                    required
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-muted hover:text-terracota rounded-lg"
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </div>
             )}
 
-            <form
-              onSubmit={handleSubmit}
-              className="flex flex-col flex-1 min-h-0 space-y-3 overflow-y-auto pr-1"
-            >
-              <div className="space-y-1">
-                <label htmlFor="userName" className="text-xs font-semibold text-muted ml-1">
-                  Nombre Completo *
-                </label>
-                <input
-                  id="userName"
-                  type="text"
-                  className="form-control"
-                  required
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                />
-              </div>
+            <div className="space-y-1">
+              <label htmlFor="userRole" className="text-xs font-semibold text-muted ml-1">
+                Rol *
+              </label>
+              <select
+                id="userRole"
+                className="form-control py-2.5"
+                required
+                value={formData.role}
+                onChange={(e) =>
+                  setFormData({ ...formData, role: e.target.value as UserRole })
+                }
+              >
+                <option value={USER_ROLES.VENDEDOR}>Vendedor</option>
+                <option value={USER_ROLES.ADMIN}>Admin</option>
+                <option value={USER_ROLES.SUPER_ADMIN}>Super Admin</option>
+                <option value={USER_ROLES.VISITA}>Visita</option>
+              </select>
+            </div>
 
-              <div className="space-y-1">
-                <label htmlFor="userEmail" className="text-xs font-semibold text-muted ml-1">
-                  Email *{' '}
-                  {editingUser && (
-                    <span className="font-normal text-[11px]">(no editable)</span>
-                  )}
-                </label>
-                <input
-                  id="userEmail"
-                  type="email"
-                  autoComplete="off"
-                  className="form-control disabled:opacity-60 disabled:cursor-not-allowed"
-                  required
-                  disabled={Boolean(editingUser)}
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                />
-              </div>
-
-              {!editingUser && (
-                <div className="space-y-1">
-                  <label
-                    htmlFor="userPassword"
-                    className="text-xs font-semibold text-muted ml-1"
-                  >
-                    Contraseña (mín. 8 caracteres, letras y números) *
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="userPassword"
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      minLength={8}
-                      className="form-control pr-12"
-                      required
-                      value={formData.password}
-                      onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      onClick={() => setShowPassword((prev) => !prev)}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-muted hover:text-terracota rounded-lg"
-                    >
-                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="space-y-1">
-                <label htmlFor="userRole" className="text-xs font-semibold text-muted ml-1">
-                  Rol *
-                </label>
-                <select
-                  id="userRole"
-                  className="form-control py-2.5"
-                  required
-                  value={formData.role}
-                  onChange={(e) =>
-                    setFormData({ ...formData, role: e.target.value as UserRole })
-                  }
-                >
-                  <option value={USER_ROLES.VENDEDOR}>Vendedor</option>
-                  <option value={USER_ROLES.ADMIN}>Admin</option>
-                  <option value={USER_ROLES.SUPER_ADMIN}>Super Admin</option>
-                  <option value={USER_ROLES.VISITA}>Visita</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-4">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setIsModalOpen(false)}
-                  className="btn btn-ghost px-6 h-11"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary px-6 h-11"
-                  disabled={submitting}
-                >
-                  {submitting
-                    ? 'Procesando...'
-                    : editingUser
-                      ? 'Actualizar'
-                      : 'Crear Usuario'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {userToRevoke && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="revoke-user-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => !pendingUserId && setUserToRevoke(null)}
-        >
-          <div
-            className="bg-white rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="revoke-user-title" className="text-xl font-bold text-main">
-              ¿Revocar acceso de usuario?
-            </h2>
-            <p className="text-sm text-muted">
-              Se desactivará el perfil de <strong>{userToRevoke.name}</strong> (
-              {userToRevoke.email}). No podrá volver a iniciar sesión ni consultar información del
-              CRM.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="flex justify-end gap-3 pt-4">
               <button
                 type="button"
-                disabled={Boolean(pendingUserId)}
-                onClick={() => setUserToRevoke(null)}
-                className="btn btn-ghost h-11"
+                disabled={submitting}
+                onClick={() => setIsModalOpen(false)}
+                className="btn btn-ghost px-6 h-11"
               >
                 Cancelar
               </button>
               <button
-                type="button"
-                disabled={Boolean(pendingUserId)}
-                onClick={confirmRevokeUser}
-                className="btn bg-danger text-white hover:opacity-90 h-11"
+                type="submit"
+                className="btn btn-primary px-6 h-11"
+                disabled={submitting}
               >
-                {pendingUserId ? 'Revocando...' : 'Revocar Acceso'}
+                {submitting
+                  ? 'Procesando...'
+                  : editingUser
+                    ? 'Actualizar'
+                    : 'Crear Usuario'}
               </button>
             </div>
+          </form>
+        </Modal>
+      )}
+
+      {userToRevoke && (
+        <Modal
+          labelledBy="revoke-user-title"
+          onClose={() => !pendingUserId && setUserToRevoke(null)}
+          className="rounded-3xl max-w-md p-6 sm:p-8 space-y-4"
+        >
+          <h2 id="revoke-user-title" className="text-xl font-bold text-main">
+            ¿Revocar acceso de usuario?
+          </h2>
+          <p className="text-sm text-muted">
+            Se desactivará el perfil de <strong>{userToRevoke.name}</strong> (
+            {userToRevoke.email}). No podrá volver a iniciar sesión ni consultar información del
+            CRM.
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              disabled={Boolean(pendingUserId)}
+              onClick={() => setUserToRevoke(null)}
+              className="btn btn-ghost h-11"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(pendingUserId)}
+              onClick={confirmRevokeUser}
+              className="btn bg-danger text-white hover:opacity-90 h-11"
+            >
+              {pendingUserId ? 'Revocando...' : 'Revocar Acceso'}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );

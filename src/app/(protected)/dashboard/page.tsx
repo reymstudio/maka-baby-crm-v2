@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import {
@@ -16,6 +16,7 @@ import {
 import { useStore } from '@/hooks/useStore';
 import { formatCurrency, cn } from '@/lib/utils';
 import { computeDashboardMetrics, type IncomeTrend } from '@/lib/dashboard-metrics';
+import { Modal } from '@/components/ui/Modal';
 
 type StatCard = {
   label: string;
@@ -38,15 +39,6 @@ const BAR_COLORS = ['bg-[#8B4E47]', 'bg-[#5c6d63]', 'bg-[#8c786a]', 'bg-[#7a8c82
 export default function DashboardPage() {
   const { sales, clients, clientMap, loading } = useStore();
   const [showYearlyDetail, setShowYearlyDetail] = useState(false);
-
-  useEffect(() => {
-    if (!showYearlyDetail) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowYearlyDetail(false);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showYearlyDetail]);
 
   const metrics = useMemo(
     () => computeDashboardMetrics(sales, clients, clientMap),
@@ -335,118 +327,111 @@ export default function DashboardPage() {
       </div>
 
       {showYearlyDetail && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="yearly-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => setShowYearlyDetail(false)}
+        <Modal
+          labelledBy="yearly-modal-title"
+          onClose={() => setShowYearlyDetail(false)}
+          className="rounded-2xl lg:rounded-[28px] max-w-lg max-h-[85vh] flex flex-col"
         >
-          <div
-            className="bg-white rounded-2xl lg:rounded-[28px] w-full max-w-lg shadow-2xl max-h-[85vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-start px-6 sm:px-8 pt-6 pb-3 shrink-0">
-              <div>
-                <h2
-                  id="yearly-modal-title"
-                  className="text-2xl lg:text-[28px] font-serif text-main leading-tight"
-                >
-                  Resumen Anual {metrics.currentYear}
-                </h2>
-                <div className="h-[3px] w-12 bg-terracota rounded-full mt-2" />
-              </div>
-              <button
-                type="button"
-                aria-label="Cerrar resumen anual"
-                onClick={() => setShowYearlyDetail(false)}
-                className="btn-icon"
+          <div className="flex justify-between items-start px-6 sm:px-8 pt-6 pb-3 shrink-0">
+            <div>
+              <h2
+                id="yearly-modal-title"
+                className="text-2xl lg:text-[28px] font-serif text-main leading-tight"
               >
-                <X className="w-5 h-5" />
-              </button>
+                Resumen Anual {metrics.currentYear}
+              </h2>
+              <div className="h-[3px] w-12 bg-terracota rounded-full mt-2" />
             </div>
-
-            <div className="px-6 sm:px-8 pb-2 flex-1 overflow-y-auto max-h-[52vh]">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-[#c6ccc8]">
-                    <th scope="col" className="px-3 py-2 text-xs font-bold text-muted uppercase">
-                      Mes
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-3 py-2 text-xs font-bold text-muted uppercase text-center"
-                    >
-                      Cant.
-                    </th>
-                    <th
-                      scope="col"
-                      className="px-3 py-2 text-xs font-bold text-muted uppercase text-right"
-                    >
-                      Total
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {metrics.monthlySummary.map((m) => {
-                    const hasActivity = m.count > 0;
-                    return (
-                      <tr
-                        key={m.month}
-                        className="hover:bg-[#f8f6f3] transition-colors border-b border-[#f0eeeb]"
-                      >
-                        <td className="px-3 py-2.5">
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={cn(
-                                'w-2 h-2 rounded-full shrink-0',
-                                hasActivity ? 'bg-terracota' : 'bg-transparent'
-                              )}
-                            />
-                            <span
-                              className={cn(
-                                'text-sm',
-                                hasActivity ? 'text-main font-medium' : 'text-muted'
-                              )}
-                            >
-                              {m.month}
-                            </span>
-                          </div>
-                        </td>
-                        <td
-                          className={cn(
-                            'px-3 py-2.5 text-sm font-serif text-center',
-                            hasActivity ? 'text-terracota font-bold' : 'text-muted'
-                          )}
-                        >
-                          {m.count}
-                        </td>
-                        <td
-                          className={cn(
-                            'px-3 py-2.5 text-sm font-serif text-right',
-                            hasActivity ? 'text-terracota font-bold' : 'text-muted'
-                          )}
-                        >
-                          {formatCurrency(m.total)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex justify-end items-center px-6 sm:px-8 py-4 mt-2 border-t border-[#c6ccc8] shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowYearlyDetail(false)}
-                className="btn btn-primary px-7 h-11 text-sm"
-              >
-                Cerrar
-              </button>
-            </div>
+            <button
+              type="button"
+              aria-label="Cerrar resumen anual"
+              onClick={() => setShowYearlyDetail(false)}
+              className="btn-icon"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
-        </div>
+
+          <div className="px-6 sm:px-8 pb-2 flex-1 overflow-y-auto max-h-[52vh]">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-[#c6ccc8]">
+                  <th scope="col" className="px-3 py-2 text-xs font-bold text-muted uppercase">
+                    Mes
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-xs font-bold text-muted uppercase text-center"
+                  >
+                    Cant.
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-3 py-2 text-xs font-bold text-muted uppercase text-right"
+                  >
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {metrics.monthlySummary.map((m) => {
+                  const hasActivity = m.count > 0;
+                  return (
+                    <tr
+                      key={m.month}
+                      className="hover:bg-[#f8f6f3] transition-colors border-b border-[#f0eeeb]"
+                    >
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={cn(
+                              'w-2 h-2 rounded-full shrink-0',
+                              hasActivity ? 'bg-terracota' : 'bg-transparent'
+                            )}
+                          />
+                          <span
+                            className={cn(
+                              'text-sm',
+                              hasActivity ? 'text-main font-medium' : 'text-muted'
+                            )}
+                          >
+                            {m.month}
+                          </span>
+                        </div>
+                      </td>
+                      <td
+                        className={cn(
+                          'px-3 py-2.5 text-sm font-serif text-center',
+                          hasActivity ? 'text-terracota font-bold' : 'text-muted'
+                        )}
+                      >
+                        {m.count}
+                      </td>
+                      <td
+                        className={cn(
+                          'px-3 py-2.5 text-sm font-serif text-right',
+                          hasActivity ? 'text-terracota font-bold' : 'text-muted'
+                        )}
+                      >
+                        {formatCurrency(m.total)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex justify-end items-center px-6 sm:px-8 py-4 mt-2 border-t border-[#c6ccc8] shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowYearlyDetail(false)}
+              className="btn btn-primary px-7 h-11 text-sm"
+            >
+              Cerrar
+            </button>
+          </div>
+        </Modal>
       )}
     </>
   );

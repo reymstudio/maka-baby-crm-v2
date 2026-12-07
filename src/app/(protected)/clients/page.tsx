@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   Plus,
   Search,
@@ -18,6 +18,7 @@ import { useStore } from '@/hooks/useStore';
 import { useAuth } from '@/context/AuthContext';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import type { Client } from '@/types';
+import { Modal } from '@/components/ui/Modal';
 
 const EMPTY_CLIENT_FORM = {
   commercialName: '',
@@ -50,18 +51,6 @@ export default function ClientsPage() {
     message: string;
   } | null>(null);
   const [formData, setFormData] = useState(EMPTY_CLIENT_FORM);
-
-  useEffect(() => {
-    if (!isModalOpen && !clientToDelete) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (!isSaving) setIsModalOpen(false);
-        if (!pendingClientId) setClientToDelete(null);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isModalOpen, isSaving, clientToDelete, pendingClientId]);
 
   const formatNit = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 15);
@@ -470,284 +459,271 @@ export default function ClientsPage() {
       </div>
 
       {isModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="client-modal-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => !isSaving && setIsModalOpen(false)}
+        <Modal
+          labelledBy="client-modal-title"
+          onClose={() => !isSaving && setIsModalOpen(false)}
+          overlayClassName="p-3 sm:p-4"
+          className="rounded-2xl lg:rounded-[28px] max-w-lg max-h-[90vh] flex flex-col"
         >
-          <div
-            className="bg-white rounded-2xl lg:rounded-[28px] w-full max-w-lg shadow-2xl max-h-[90vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex justify-between items-center px-6 sm:px-8 pt-5 sm:pt-6 pb-3 sm:pb-4 shrink-0 border-b border-[#c6ccc8]">
-              <h2 id="client-modal-title" className="text-xl sm:text-[24px] font-serif text-main">
-                {editingClient ? 'Editar Cliente' : 'Nuevo Cliente'}
-              </h2>
-              <button
-                type="button"
-                aria-label="Cerrar modal de cliente"
-                disabled={isSaving}
-                onClick={() => setIsModalOpen(false)}
-                className="btn-icon"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+          <div className="flex justify-between items-center px-6 sm:px-8 pt-5 sm:pt-6 pb-3 sm:pb-4 shrink-0 border-b border-[#c6ccc8]">
+            <h2 id="client-modal-title" className="text-xl sm:text-[24px] font-serif text-main">
+              {editingClient ? 'Editar Cliente' : 'Nuevo Cliente'}
+            </h2>
+            <button
+              type="button"
+              aria-label="Cerrar modal de cliente"
+              disabled={isSaving}
+              onClick={() => setIsModalOpen(false)}
+              className="btn-icon"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
 
-            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-              <div className="px-6 sm:px-8 py-4 space-y-5 overflow-y-auto flex-1">
-                {formError && (
-                  <div
-                    role="alert"
-                    className="p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs"
-                  >
-                    {formError}
-                  </div>
-                )}
+          <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+            <div className="px-6 sm:px-8 py-4 space-y-5 overflow-y-auto flex-1">
+              {formError && (
+                <div
+                  role="alert"
+                  className="p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs"
+                >
+                  {formError}
+                </div>
+              )}
 
-                <div className="space-y-3 sm:space-y-4">
-                  <div className="flex items-center gap-2">
-                    <User className="w-4 h-4 text-terracota" />
-                    <span className="text-xs font-bold text-muted uppercase tracking-widest">
-                      Información de Contacto
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <div className="space-y-1">
-                      <label htmlFor="commercialName" className="text-xs font-semibold text-muted">
-                        Nombre Comercial
-                      </label>
-                      <input
-                        id="commercialName"
-                        type="text"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="Ej: Mäka Baby"
-                        value={formData.commercialName}
-                        onChange={(e) =>
-                          setFormData({ ...formData, commercialName: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="contactName" className="text-xs font-semibold text-muted">
-                        Nombre de Contacto *
-                      </label>
-                      <input
-                        id="contactName"
-                        type="text"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="Ej: María Restrepo"
-                        required
-                        value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <div className="space-y-1">
-                      <label htmlFor="nit" className="text-xs font-semibold text-muted">
-                        Cédula / NIT
-                      </label>
-                      <input
-                        id="nit"
-                        type="text"
-                        inputMode="numeric"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="1.234.567.890"
-                        value={formData.nit}
-                        onChange={(e) =>
-                          setFormData({ ...formData, nit: formatNit(e.target.value) })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="phone" className="text-xs font-semibold text-muted">
-                        Teléfono *
-                      </label>
-                      <input
-                        id="phone"
-                        type="tel"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="(300) 0000000"
-                        required
-                        value={formData.phone}
-                        onChange={(e) =>
-                          setFormData({ ...formData, phone: formatPhone(e.target.value) })
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label htmlFor="clientEmail" className="text-xs font-semibold text-muted">
-                      Correo Electrónico (opcional)
-                    </label>
-                    <input
-                      id="clientEmail"
-                      type="email"
-                      className="form-control py-2.5 text-sm"
-                      placeholder="nombre@correo.com"
-                      value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    />
-                  </div>
+              <div className="space-y-3 sm:space-y-4">
+                <div className="flex items-center gap-2">
+                  <User className="w-4 h-4 text-terracota" />
+                  <span className="text-xs font-bold text-muted uppercase tracking-widest">
+                    Información de Contacto
+                  </span>
                 </div>
 
-                <div className="space-y-3 sm:space-y-4 pt-1">
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-terracota" />
-                    <span className="text-xs font-bold text-muted uppercase tracking-widest">
-                      Ubicación de Envío
-                    </span>
-                  </div>
-
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div className="space-y-1">
-                    <label htmlFor="address" className="text-xs font-semibold text-muted">
-                      Dirección
+                    <label htmlFor="commercialName" className="text-xs font-semibold text-muted">
+                      Nombre Comercial
                     </label>
                     <input
-                      id="address"
+                      id="commercialName"
                       type="text"
                       className="form-control py-2.5 text-sm"
-                      placeholder="Calle 123 #45-67"
-                      value={formData.address}
-                      onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                      placeholder="Ej: Mäka Baby"
+                      value={formData.commercialName}
+                      onChange={(e) =>
+                        setFormData({ ...formData, commercialName: e.target.value })
+                      }
                     />
                   </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <div className="space-y-1">
-                      <label htmlFor="complemento" className="text-xs font-semibold text-muted">
-                        Complemento
-                      </label>
-                      <input
-                        id="complemento"
-                        type="text"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="Ej: Apto 101, Torre 2"
-                        value={formData.complemento}
-                        onChange={(e) =>
-                          setFormData({ ...formData, complemento: e.target.value })
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="barrio" className="text-xs font-semibold text-muted">
-                        Barrio
-                      </label>
-                      <input
-                        id="barrio"
-                        type="text"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="Ej: El Poblado"
-                        value={formData.barrio}
-                        onChange={(e) => setFormData({ ...formData, barrio: e.target.value })}
-                      />
-                    </div>
+                  <div className="space-y-1">
+                    <label htmlFor="contactName" className="text-xs font-semibold text-muted">
+                      Nombre de Contacto *
+                    </label>
+                    <input
+                      id="contactName"
+                      type="text"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="Ej: María Restrepo"
+                      required
+                      value={formData.name}
+                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    />
                   </div>
+                </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <div className="space-y-1">
-                      <label htmlFor="ciudad" className="text-xs font-semibold text-muted">
-                        Ciudad
-                      </label>
-                      <input
-                        id="ciudad"
-                        type="text"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="Ej: Bogotá"
-                        value={formData.ciudad}
-                        onChange={(e) => setFormData({ ...formData, ciudad: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label htmlFor="departamento" className="text-xs font-semibold text-muted">
-                        Departamento
-                      </label>
-                      <input
-                        id="departamento"
-                        type="text"
-                        className="form-control py-2.5 text-sm"
-                        placeholder="Ej: Cundinamarca"
-                        value={formData.departamento}
-                        onChange={(e) =>
-                          setFormData({ ...formData, departamento: e.target.value })
-                        }
-                      />
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  <div className="space-y-1">
+                    <label htmlFor="nit" className="text-xs font-semibold text-muted">
+                      Cédula / NIT
+                    </label>
+                    <input
+                      id="nit"
+                      type="text"
+                      inputMode="numeric"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="1.234.567.890"
+                      value={formData.nit}
+                      onChange={(e) =>
+                        setFormData({ ...formData, nit: formatNit(e.target.value) })
+                      }
+                    />
                   </div>
+                  <div className="space-y-1">
+                    <label htmlFor="phone" className="text-xs font-semibold text-muted">
+                      Teléfono *
+                    </label>
+                    <input
+                      id="phone"
+                      type="tel"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="(300) 0000000"
+                      required
+                      value={formData.phone}
+                      onChange={(e) =>
+                        setFormData({ ...formData, phone: formatPhone(e.target.value) })
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="clientEmail" className="text-xs font-semibold text-muted">
+                    Correo Electrónico (opcional)
+                  </label>
+                  <input
+                    id="clientEmail"
+                    type="email"
+                    className="form-control py-2.5 text-sm"
+                    placeholder="nombre@correo.com"
+                    value={formData.email}
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  />
                 </div>
               </div>
 
-              <div className="flex justify-between items-center px-6 sm:px-8 py-4 border-t border-[#c6ccc8] shrink-0 bg-white rounded-b-2xl lg:rounded-b-[28px] gap-3">
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={() => setIsModalOpen(false)}
-                  className="btn btn-ghost h-11 text-sm"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="btn btn-primary px-6 h-11 text-sm"
-                >
-                  {isSaving
-                    ? 'Guardando...'
-                    : editingClient
-                      ? 'Guardar Cambios'
-                      : 'Guardar Cliente'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+              <div className="space-y-3 sm:space-y-4 pt-1">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-terracota" />
+                  <span className="text-xs font-bold text-muted uppercase tracking-widest">
+                    Ubicación de Envío
+                  </span>
+                </div>
 
-      {clientToDelete && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-client-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm"
-          onClick={() => !pendingClientId && setClientToDelete(null)}
-        >
-          <div
-            className="bg-white rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-2xl space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="delete-client-title" className="text-xl font-bold text-main">
-              ¿Eliminar cliente?
-            </h2>
-            <p className="text-sm text-muted">
-              Se dará de baja a <strong>{clientToDelete.name}</strong>. Si posee ventas registradas,
-              se archivará automáticamente para conservar los datos de sus facturas históricas.
-            </p>
-            <div className="flex justify-end gap-3 pt-2">
+                <div className="space-y-1">
+                  <label htmlFor="address" className="text-xs font-semibold text-muted">
+                    Dirección
+                  </label>
+                  <input
+                    id="address"
+                    type="text"
+                    className="form-control py-2.5 text-sm"
+                    placeholder="Calle 123 #45-67"
+                    value={formData.address}
+                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  <div className="space-y-1">
+                    <label htmlFor="complemento" className="text-xs font-semibold text-muted">
+                      Complemento
+                    </label>
+                    <input
+                      id="complemento"
+                      type="text"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="Ej: Apto 101, Torre 2"
+                      value={formData.complemento}
+                      onChange={(e) =>
+                        setFormData({ ...formData, complemento: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="barrio" className="text-xs font-semibold text-muted">
+                      Barrio
+                    </label>
+                    <input
+                      id="barrio"
+                      type="text"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="Ej: El Poblado"
+                      value={formData.barrio}
+                      onChange={(e) => setFormData({ ...formData, barrio: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
+                  <div className="space-y-1">
+                    <label htmlFor="ciudad" className="text-xs font-semibold text-muted">
+                      Ciudad
+                    </label>
+                    <input
+                      id="ciudad"
+                      type="text"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="Ej: Bogotá"
+                      value={formData.ciudad}
+                      onChange={(e) => setFormData({ ...formData, ciudad: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label htmlFor="departamento" className="text-xs font-semibold text-muted">
+                      Departamento
+                    </label>
+                    <input
+                      id="departamento"
+                      type="text"
+                      className="form-control py-2.5 text-sm"
+                      placeholder="Ej: Cundinamarca"
+                      value={formData.departamento}
+                      onChange={(e) =>
+                        setFormData({ ...formData, departamento: e.target.value })
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center px-6 sm:px-8 py-4 border-t border-[#c6ccc8] shrink-0 bg-white rounded-b-2xl lg:rounded-b-[28px] gap-3">
               <button
                 type="button"
-                disabled={Boolean(pendingClientId)}
-                onClick={() => setClientToDelete(null)}
-                className="btn btn-ghost h-11"
+                disabled={isSaving}
+                onClick={() => setIsModalOpen(false)}
+                className="btn btn-ghost h-11 text-sm"
               >
                 Cancelar
               </button>
               <button
-                type="button"
-                disabled={Boolean(pendingClientId)}
-                onClick={confirmDeleteClient}
-                className="btn bg-danger text-white hover:opacity-90 h-11"
+                type="submit"
+                disabled={isSaving}
+                className="btn btn-primary px-6 h-11 text-sm"
               >
-                {pendingClientId ? 'Procesando...' : 'Confirmar'}
+                {isSaving
+                  ? 'Guardando...'
+                  : editingClient
+                    ? 'Guardar Cambios'
+                    : 'Guardar Cliente'}
               </button>
             </div>
+          </form>
+        </Modal>
+      )}
+
+      {clientToDelete && (
+        <Modal
+          labelledBy="delete-client-title"
+          onClose={() => !pendingClientId && setClientToDelete(null)}
+          className="rounded-3xl max-w-md p-6 sm:p-8 space-y-4"
+        >
+          <h2 id="delete-client-title" className="text-xl font-bold text-main">
+            ¿Eliminar cliente?
+          </h2>
+          <p className="text-sm text-muted">
+            Se dará de baja a <strong>{clientToDelete.name}</strong>. Si posee ventas registradas,
+            se archivará automáticamente para conservar los datos de sus facturas históricas.
+          </p>
+          <div className="flex justify-end gap-3 pt-2">
+            <button
+              type="button"
+              disabled={Boolean(pendingClientId)}
+              onClick={() => setClientToDelete(null)}
+              className="btn btn-ghost h-11"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(pendingClientId)}
+              onClick={confirmDeleteClient}
+              className="btn bg-danger text-white hover:opacity-90 h-11"
+            >
+              {pendingClientId ? 'Procesando...' : 'Confirmar'}
+            </button>
           </div>
-        </div>
+        </Modal>
       )}
     </>
   );
