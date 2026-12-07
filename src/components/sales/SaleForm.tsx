@@ -1,114 +1,210 @@
 "use client";
 
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
-import { Client, Sale, SaleItem } from '@/types';
+import type { Client, Sale, SaleItem } from '@/types';
 import { formatCurrency } from '@/lib/utils';
-
-type SaleSubmitData = Omit<Sale, 'id' | 'saleNumber' | 'date'>;
+import {
+  parsePriceInput,
+  validateSaleInput,
+  type ValidatedSaleInput,
+} from '@/lib/validation';
+import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 
 interface SaleFormProps {
   sale?: Sale | null;
   clients: Client[];
-  onSubmit: (saleData: SaleSubmitData) => Promise<void>;
+  onSubmit: (saleData: ValidatedSaleInput) => Promise<void>;
   onClose: () => void;
 }
 
-interface SaleFormItem extends Omit<SaleItem, 'id'> {}
+type SaleFormItem = Omit<SaleItem, 'id'> & {
+  localKey: string;
+};
+
+let localRowCounter = 0;
+function nextLocalKey(): string {
+  localRowCounter += 1;
+  return `row-${Date.now()}-${localRowCounter}`;
+}
 
 export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) => {
+  const formId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   const [clientId, setClientId] = useState(sale?.clientId || '');
-  const [items, setItems] = useState<SaleFormItem[]>(
-    sale?.items.map((item) => ({
-      description: item.description,
-      quantity: item.quantity,
-      price: item.price,
-    })) || [{ description: '', quantity: 0, price: 0 }]
-  );
+  const [items, setItems] = useState<SaleFormItem[]>(() => {
+    const sourceItems = Array.isArray(sale?.items) && sale.items.length > 0 ? sale.items : null;
+    if (sourceItems) {
+      return sourceItems.map((item) => ({
+        localKey: nextLocalKey(),
+        description: item.description || '',
+        quantity: item.quantity >= 1 ? item.quantity : 1,
+        price: item.price >= 0 ? item.price : 0,
+      }));
+    }
+    return [{ localKey: nextLocalKey(), description: '', quantity: 1, price: 0 }];
+  });
+  const [discount, setDiscount] = useState<number>(sale?.discount ?? 0);
+  const [notes, setNotes] = useState<string>(sale?.notes ?? '');
+  const [focusedPriceKey, setFocusedPriceKey] = useState<string | null>(null);
+  const [focusedDiscount, setFocusedDiscount] = useState(false);
+  const [rawPriceText, setRawPriceText] = useState('');
+  const [rawDiscountText, setRawDiscountText] = useState('');
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [loading, onClose]);
+
   const subtotal = items.reduce((sum, item) => sum + item.quantity * item.price, 0);
-  const grandTotal = subtotal;
+  const grandTotal = Math.max(0, subtotal - discount);
 
   const handleAddItem = () => {
-    setItems([...items, { description: '', quantity: 0, price: 0 }]);
+    setItems((prev) => [
+      ...prev,
+      { localKey: nextLocalKey(), description: '', quantity: 1, price: 0 },
+    ]);
   };
 
-  const handleRemoveItem = (index: number) => {
-    if (items.length === 1) return;
-    setItems(items.filter((_, i) => i !== index));
+  const handleRemoveItem = (localKey: string) => {
+    setItems((prev) => (prev.length <= 1 ? prev : prev.filter((item) => item.localKey !== localKey)));
   };
 
-  const updateItem = (index: number, field: keyof SaleFormItem, value: string | number) => {
-    const newItems = [...items];
-    if (field === 'description' && typeof value === 'string') {
-      newItems[index].description = value;
-    } else if (field === 'quantity') {
-      newItems[index].quantity = Number(value) || 0;
-    } else if (field === 'price') {
-      newItems[index].price = typeof value === 'string' 
-        ? parseInt(value.replace(/\D/g, '')) || 0 
-        : value;
-    }
-    setItems(newItems);
+  const updateItem = (
+    localKey: string,
+    field: 'description' | 'quantity' | 'price',
+    value: string | number
+  ) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.localKey !== localKey) return item;
+        if (field === 'description' && typeof value === 'string') {
+          return { ...item, description: value };
+        }
+        if (field === 'quantity') {
+          const parsed = typeof value === 'number' ? value : Number.parseInt(value, 10);
+          return {
+            ...item,
+            quantity: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0,
+          };
+        }
+        if (field === 'price') {
+          const parsedPrice = parsePriceInput(value);
+          return { ...item, price: parsedPrice };
+        }
+        return item;
+      })
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!clientId) {
-      alert('Por favor seleccione un cliente');
-      return;
-    }
-    if (items.some(i => !i.description)) {
-      alert('Todos los productos deben tener una descripción');
+    if (loading) return;
+    setFormError('');
+
+    const client = clients.find((c) => c.id === clientId);
+    const validation = validateSaleInput({
+      clientId,
+      clientName: client?.name || sale?.clientName || 'Cliente',
+      clientSnapshot: sale?.clientSnapshot,
+      items: items.map((item, index) => ({
+        id: String(index),
+        description: item.description,
+        quantity: item.quantity,
+        price: item.price,
+      })),
+      subtotal,
+      discount,
+      grandTotal,
+      status: sale?.status || 'Pendiente',
+      paid: sale?.paid || false,
+      paymentDate: sale?.paymentDate || null,
+      notes,
+    });
+
+    if (!validation.ok) {
+      setFormError(validation.error);
       return;
     }
 
     setLoading(true);
     try {
-      const client = clients.find(c => c.id === clientId);
-      await onSubmit({
-        clientId,
-        clientName: client?.name || 'Desconocido',
-        items: items.map((item, index) => ({ ...item, id: index.toString() })),
-        subtotal,
-        discount: 0,
-        grandTotal,
-        status: sale?.status || 'Pendiente',
-        paid: sale?.paid || false,
-        paymentDate: sale?.paymentDate || null
-      });
-    } catch {
-      alert('Error al guardar la venta');
+      await onSubmit(validation.data);
+    } catch (err) {
+      setFormError(getFriendlyFirebaseError(err, 'No se pudo guardar la venta.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/20 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-4xl p-5 sm:p-6 shadow-2xl animate-in zoom-in-95 duration-300 max-h-[88vh] flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={`${formId}-title`}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/30 backdrop-blur-sm"
+      onClick={() => !loading && onClose()}
+    >
+      <div
+        ref={dialogRef}
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl sm:rounded-3xl w-full max-w-4xl p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col"
+      >
         <div className="flex justify-between items-center mb-3 sm:mb-4 shrink-0">
-          <h2 className="text-lg sm:text-xl font-bold text-primary">
+          <h2 id={`${formId}-title`} className="text-lg sm:text-xl font-bold text-terracota">
             {sale ? `Editar Venta ${sale.saleNumber}` : 'Nueva Venta'}
           </h2>
-          <button onClick={onClose} className="btn-icon">
+          <button
+            type="button"
+            aria-label="Cerrar formulario de venta"
+            disabled={loading}
+            onClick={onClose}
+            className="btn-icon w-11 h-11"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
+        {formError && (
+          <div
+            role="alert"
+            className="mb-3 p-3 bg-red-50 border border-red-200 text-danger rounded-xl text-xs sm:text-sm shrink-0"
+          >
+            {formError}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 space-y-3 sm:space-y-4">
           <div className="space-y-1 shrink-0">
-            <label className="text-xs font-semibold text-muted ml-1">Seleccionar Cliente</label>
+            <label htmlFor={`${formId}-client`} className="text-xs font-semibold text-muted ml-1">
+              Seleccionar Cliente *
+            </label>
             <select
-              className="form-control py-2 sm:py-2.5 text-sm"
+              id={`${formId}-client`}
+              className="form-control py-2.5 text-sm"
               required
+              disabled={loading}
               value={clientId}
-              onChange={e => setClientId(e.target.value)}
+              onChange={(e) => setClientId(e.target.value)}
             >
-              <option value="">Seleccione un cliente...</option>
-              {clients.map(c => (
-                <option key={c.id} value={c.id}>{c.name} {c.phone ? `(${c.phone})` : ''}</option>
+              <option value="">
+                {clients.length === 0
+                  ? 'No hay clientes registrados — crea un cliente primero'
+                  : 'Seleccione un cliente...'}
+              </option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.commercialName ? `${c.commercialName} — ${c.name}` : c.name}{' '}
+                  {c.phone ? `(${c.phone})` : ''}
+                </option>
               ))}
             </select>
           </div>
@@ -118,82 +214,194 @@ export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) =>
               <h3 className="text-sm font-bold text-main">Detalle de Productos</h3>
               <button
                 type="button"
+                disabled={loading}
                 onClick={handleAddItem}
-                className="btn btn-ghost text-primary border-primary/20 py-1.5 h-8 sm:h-9 text-xs"
+                className="btn btn-ghost text-terracota py-1.5 min-h-10 text-xs"
               >
-                <Plus className="w-3 h-3" />
+                <Plus className="w-3.5 h-3.5" />
                 Añadir Producto
               </button>
             </div>
 
             <div className="space-y-2 overflow-y-auto flex-1 pr-1">
-              {items.map((item, index) => (
-                <div key={index} className="grid grid-cols-1 md:grid-cols-[1fr_75px_130px_120px_36px] gap-2.5 items-end p-2.5 sm:p-3 bg-background rounded-2xl border border-[#e8eeee]">
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-muted uppercase ml-1">Descripción</label>
-                    <input
-                      type="text"
-                      className="form-control py-2 h-9 sm:h-10 text-sm"
-                      placeholder="Nombre del producto"
-                      value={item.description}
-                      onChange={e => updateItem(index, 'description', e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-muted uppercase ml-1">Cant.</label>
-                    <input
-                      type="number"
-                      className="form-control py-2 h-9 sm:h-10 text-sm text-center"
-                      min="0"
-                      value={item.quantity}
-                      onChange={e => updateItem(index, 'quantity', parseInt(e.target.value) || 0)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-muted uppercase ml-1">Precio Unit.</label>
-                    <input
-                      type="text"
-                      className="form-control py-2 h-9 sm:h-10 text-sm"
-                      value={(item.price ?? 0).toLocaleString()}
-                      onChange={e => updateItem(index, 'price', e.target.value)}
-                      required
-                    />
-                  </div>
+              {items.map((item, index) => {
+                const descId = `${formId}-desc-${item.localKey}`;
+                const qtyId = `${formId}-qty-${item.localKey}`;
+                const priceId = `${formId}-price-${item.localKey}`;
+                const isPriceFocused = focusedPriceKey === item.localKey;
 
-                  <div className="space-y-1">
-                    <label className="text-[10px] font-bold text-muted uppercase ml-1">Total</label>
-                    <div className="bg-white border border-[#e8eeee] rounded-xl px-3 py-2 text-sm font-bold text-primary flex items-center h-9 sm:h-10">
-                      {formatCurrency(item.quantity * item.price)}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveItem(index)}
-                    className="p-2 text-danger hover:bg-red-50 rounded-xl transition-colors h-9 sm:h-10 flex items-center justify-center shrink-0"
-                    disabled={items.length === 1}
+                return (
+                  <div
+                    key={item.localKey}
+                    className="grid grid-cols-1 md:grid-cols-[1fr_84px_140px_130px_44px] gap-2.5 items-end p-3 bg-background rounded-2xl border border-[#c6ccc8]"
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
+                    <div className="space-y-1">
+                      <label htmlFor={descId} className="text-xs font-semibold text-muted ml-1">
+                        Descripción #{index + 1} *
+                      </label>
+                      <input
+                        id={descId}
+                        type="text"
+                        disabled={loading}
+                        className="form-control py-2 h-11 text-sm"
+                        placeholder="Nombre del producto"
+                        value={item.description}
+                        onChange={(e) => updateItem(item.localKey, 'description', e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={qtyId} className="text-xs font-semibold text-muted ml-1">
+                        Cant. *
+                      </label>
+                      <input
+                        id={qtyId}
+                        type="number"
+                        inputMode="numeric"
+                        disabled={loading}
+                        className="form-control py-2 h-11 text-sm text-center"
+                        min={1}
+                        step={1}
+                        value={item.quantity === 0 ? '' : item.quantity}
+                        onChange={(e) => updateItem(item.localKey, 'quantity', e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor={priceId} className="text-xs font-semibold text-muted ml-1">
+                        Precio Unit. *
+                      </label>
+                      <input
+                        id={priceId}
+                        type="text"
+                        inputMode="numeric"
+                        disabled={loading}
+                        placeholder="0"
+                        className="form-control py-2 h-11 text-sm"
+                        value={
+                          isPriceFocused
+                            ? rawPriceText
+                            : item.price > 0
+                              ? item.price.toLocaleString('es-CO')
+                              : ''
+                        }
+                        onFocus={() => {
+                          setFocusedPriceKey(item.localKey);
+                          setRawPriceText(item.price > 0 ? String(item.price) : '');
+                        }}
+                        onBlur={() => {
+                          setFocusedPriceKey(null);
+                          setRawPriceText('');
+                        }}
+                        onChange={(e) => {
+                          setRawPriceText(e.target.value);
+                          updateItem(item.localKey, 'price', e.target.value);
+                        }}
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="block text-xs font-semibold text-muted ml-1">Subtotal</span>
+                      <div className="bg-white border border-[#c6ccc8] rounded-xl px-3 py-2 text-sm font-bold text-terracota flex items-center h-11">
+                        {formatCurrency(item.quantity * item.price)}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label={`Eliminar producto ${index + 1}`}
+                      onClick={() => handleRemoveItem(item.localKey)}
+                      className="text-danger hover:bg-red-50 rounded-xl transition-colors h-11 w-11 flex items-center justify-center shrink-0 disabled:opacity-30 disabled:cursor-not-allowed"
+                      disabled={items.length === 1 || loading}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          <div className="pt-3 sm:pt-4 border-t border-[#e8eeee] flex justify-between items-center shrink-0 bg-white">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 shrink-0 pt-1">
+            <div className="space-y-1">
+              <label htmlFor={`${formId}-discount`} className="text-xs font-semibold text-muted ml-1">
+                Descuento (COP)
+              </label>
+              <input
+                id={`${formId}-discount`}
+                type="text"
+                inputMode="numeric"
+                disabled={loading}
+                placeholder="0"
+                className="form-control py-2 h-10 text-sm"
+                value={
+                  focusedDiscount
+                    ? rawDiscountText
+                    : discount > 0
+                      ? discount.toLocaleString('es-CO')
+                      : ''
+                }
+                onFocus={() => {
+                  setFocusedDiscount(true);
+                  setRawDiscountText(discount > 0 ? String(discount) : '');
+                }}
+                onBlur={() => {
+                  setFocusedDiscount(false);
+                  setRawDiscountText('');
+                }}
+                onChange={(e) => {
+                  setRawDiscountText(e.target.value);
+                  setDiscount(parsePriceInput(e.target.value));
+                }}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor={`${formId}-notes`} className="text-xs font-semibold text-muted ml-1">
+                Notas u Observaciones (opcional)
+              </label>
+              <input
+                id={`${formId}-notes`}
+                type="text"
+                disabled={loading}
+                maxLength={500}
+                placeholder="Ej: Pago contraentrega / indicaciones..."
+                className="form-control py-2 h-10 text-sm"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="pt-3 sm:pt-4 border-t border-[#c6ccc8] flex flex-col-reverse sm:flex-row justify-between sm:items-center gap-3 shrink-0 bg-white">
             <div className="flex gap-2">
-              <button type="button" onClick={onClose} className="btn btn-ghost px-4 sm:px-6 h-10 sm:h-11 text-sm">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={onClose}
+                className="btn btn-ghost px-4 sm:px-6 h-11 text-sm flex-1 sm:flex-initial justify-center"
+              >
                 Cancelar
               </button>
-              <button type="submit" className="btn btn-primary px-4 sm:px-6 h-10 sm:h-11 text-sm" disabled={loading}>
+              <button
+                type="submit"
+                className="btn btn-primary px-4 sm:px-6 h-11 text-sm flex-1 sm:flex-initial justify-center"
+                disabled={loading || clients.length === 0}
+              >
                 {loading ? 'Guardando...' : sale ? 'Actualizar Venta' : 'Registrar Venta'}
               </button>
             </div>
             <div className="text-right">
-              <span className="text-[10px] sm:text-xs text-muted uppercase font-bold tracking-wider">Total</span>
-              <div className="text-xl sm:text-2xl font-bold text-primary leading-none mt-0.5">{formatCurrency(grandTotal)}</div>
+              {discount > 0 && (
+                <div className="text-xs text-muted">
+                  Subtotal {formatCurrency(subtotal)} − Desc. {formatCurrency(discount)}
+                </div>
+              )}
+              <span className="text-xs text-muted uppercase font-bold tracking-wider">Total</span>
+              <div className="text-xl sm:text-2xl font-bold text-terracota leading-none mt-0.5">
+                {formatCurrency(grandTotal)}
+              </div>
             </div>
           </div>
         </form>
