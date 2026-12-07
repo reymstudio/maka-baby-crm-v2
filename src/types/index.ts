@@ -1,4 +1,8 @@
-export type UserRole = 'Super Admin' | 'Admin' | 'Vendedor' | 'Invitado' | 'Visita';
+import { SALE_STATUS, USER_ROLES } from '@/config/app.config';
+
+export type UserRole = (typeof USER_ROLES)[keyof typeof USER_ROLES];
+
+export type SaleStatus = (typeof SALE_STATUS)[keyof typeof SALE_STATUS];
 
 export interface User {
   id: string;
@@ -6,7 +10,9 @@ export interface User {
   name: string;
   email: string;
   role: UserRole;
+  disabled?: boolean;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface Client {
@@ -21,7 +27,22 @@ export interface Client {
   ciudad?: string;
   departamento?: string;
   nit?: string;
+  archived?: boolean;
+  archivedAt?: string;
   createdAt: string;
+}
+
+export interface ClientSnapshot {
+  name: string;
+  commercialName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  complemento?: string;
+  barrio?: string;
+  ciudad?: string;
+  departamento?: string;
+  nit?: string;
 }
 
 export interface SaleItem {
@@ -36,6 +57,7 @@ export interface Sale {
   saleNumber: string;
   clientId: string;
   clientName?: string;
+  clientSnapshot?: ClientSnapshot;
   items: SaleItem[];
   subtotal: number;
   discount: number;
@@ -43,6 +65,15 @@ export interface Sale {
   date: string;
   paid: boolean;
   paymentDate?: string | null;
-  status: 'Pendiente' | 'Pagado' | 'Cancelado';
+  status: SaleStatus;
   notes?: string;
+}
+
+export interface CompanyProfile {
+  senderName: string;
+  addressLine1: string;
+  addressLine2?: string;
+  city: string;
+  phone: string;
+  updatedAt?: string;
 }

@@ -1,89 +1,182 @@
 "use client";
 
-import { useContext, createContext, useState, useEffect } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
-import { auth, db } from '@/lib/firebase';
-import { User, UserRole } from '@/types';
+import {
+  useContext,
+  createContext,
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
+import { onAuthStateChanged, signOut, type User as FirebaseUser } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db, initFirebaseAppCheck } from '@/lib/firebase';
+import { User } from '@/types';
+import { normalizeUser } from '@/services/firebase.service';
+import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 
 interface AuthContextType {
   user: User | null;
   loading: boolean;
   authError: string | null;
+  logout: () => Promise<void>;
+  retryAuth: () => void;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
   authError: null,
+  logout: async () => {},
+  retryAuth: () => {},
 });
 
 interface AuthProviderProps {
   children: React.ReactNode;
 }
 
-const DEFAULT_SAFE_ROLE = 'Visita' as UserRole;
+async function syncServerSessionCookie(firebaseUser: FirebaseUser | null): Promise<boolean> {
+  try {
+    if (!firebaseUser) {
+      await fetch('/api/auth/session', { method: 'DELETE' });
+      return true;
+    }
+    const idToken = await firebaseUser.getIdToken();
+    const res = await fetch('/api/auth/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
 
 export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [retryCounter, setRetryCounter] = useState(0);
+  const activeRunRef = useRef(0);
+
+  const logout = useCallback(async () => {
+    setAuthError(null);
+    await syncServerSessionCookie(null);
+    await signOut(auth);
+    setUser(null);
+  }, []);
+
+  const retryAuth = useCallback(() => {
+    setLoading(true);
+    setAuthError(null);
+    setRetryCounter((prev) => prev + 1);
+  }, []);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
-      setAuthError(null);
-      try {
-        if (firebaseUser) {
-          const userDoc = await getDoc(doc(db, "users", firebaseUser.uid));
+    void initFirebaseAppCheck();
+  }, []);
 
-          if (!userDoc.exists()) {
-            setUser({
-              id: firebaseUser.uid,
-              uid: firebaseUser.uid,
-              name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Usuario',
-              email: firebaseUser.email || '',
-              role: DEFAULT_SAFE_ROLE,
-            });
+  useEffect(() => {
+    let profileUnsub: (() => void) | null = null;
+
+    const cleanupProfileListener = () => {
+      if (profileUnsub) {
+        profileUnsub();
+        profileUnsub = null;
+      }
+    };
+
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      const runId = ++activeRunRef.current;
+      cleanupProfileListener();
+
+      if (!firebaseUser) {
+        await syncServerSessionCookie(null);
+        if (runId !== activeRunRef.current) return;
+        setUser(null);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      const sessionOk = await syncServerSessionCookie(firebaseUser);
+      if (runId !== activeRunRef.current) return;
+
+      if (!sessionOk) {
+        await signOut(auth).catch(() => {});
+        setUser(null);
+        setAuthError('No se pudo establecer una sesión segura. Inicia sesión nuevamente.');
+        setLoading(false);
+        return;
+      }
+
+      profileUnsub = onSnapshot(
+        doc(db, 'users', firebaseUser.uid),
+        async (snap) => {
+          if (runId !== activeRunRef.current) return;
+
+          // Política Fail-Closed: cuentas eliminadas o deshabilitadas no reciben rol Visita
+          if (!snap.exists() || snap.data()?.disabled === true) {
+            cleanupProfileListener();
+            await syncServerSessionCookie(null);
+            await signOut(auth).catch(() => {});
+            if (runId !== activeRunRef.current) return;
+            setUser(null);
+            setAuthError(
+              'Tu cuenta no tiene un perfil activo o su acceso fue revocado. Contacta al administrador.'
+            );
+            setLoading(false);
             return;
           }
 
-          const userData = userDoc.data();
-          setUser({
-            id: firebaseUser.uid,
-            uid: firebaseUser.uid,
-            name: userData?.name || firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Usuario',
-            email: firebaseUser.email || '',
-            role: (userData?.role as UserRole) || DEFAULT_SAFE_ROLE,
-            createdAt: userData?.createdAt,
+          const normalized = normalizeUser(firebaseUser.uid, {
+            ...snap.data(),
+            email: snap.data()?.email || firebaseUser.email || '',
+            name:
+              snap.data()?.name ||
+              firebaseUser.displayName ||
+              firebaseUser.email?.split('@')[0] ||
+              'Usuario',
           });
-        } else {
-          setUser(null);
+
+          setAuthError(null);
+          setUser(normalized);
+          setLoading(false);
+        },
+        (error) => {
+          if (runId !== activeRunRef.current) return;
+          setAuthError(
+            getFriendlyFirebaseError(
+              error,
+              'No se pudo verificar tu perfil y permisos. Revisa tu conexión e intenta nuevamente.'
+            )
+          );
+          setLoading(false);
         }
-      } catch (error) {
-        console.error("Error fetching user data:", error);
-        setAuthError("No se pudo verificar el perfil y los permisos del usuario.");
-        if (firebaseUser) {
-          setUser({
-            id: firebaseUser.uid,
-            uid: firebaseUser.uid,
-            name: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Usuario',
-            email: firebaseUser.email || '',
-            role: DEFAULT_SAFE_ROLE,
-          });
-        }
-      } finally {
-        setLoading(false);
-      }
+      );
     });
 
-    return () => unsubscribe();
-  }, []);
+    return () => {
+      activeRunRef.current += 1;
+      cleanupProfileListener();
+      unsubscribeAuth();
+    };
+  }, [retryCounter]);
 
-  return (
-    <AuthContext.Provider value={{ user, loading, authError }}>
-      {children}
-    </AuthContext.Provider>
+  const contextValue = useMemo(
+    () => ({
+      user,
+      loading,
+      authError,
+      logout,
+      retryAuth,
+    }),
+    [user, loading, authError, logout, retryAuth]
   );
+
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => useContext(AuthContext);

@@ -1,15 +1,27 @@
 @import "tailwindcss";
 
+/*
+ * Tokens de color verificados contra WCAG 2.1 AA:
+ *  - primary  #8B4E47 sobre blanco      = 6.41:1 (acciones primarias, texto blanco encima)
+ *  - muted    #59605C sobre #FBF9F4     ≥ 5.9:1  (texto secundario, también sobre sidebar ≥ 4.7:1)
+ *  - danger   #B91C1C sobre bg-red-50   ≥ 5.9:1
+ *  - border   #8E9692 sobre blanco      ≥ 3:1    (límites de controles interactivos, WCAG 1.4.11)
+ *  - border-subtle es decorativo (tarjetas/divisores), no transmite información.
+ */
 @theme {
-  --color-primary: #F4A79D;
-  --color-primary-hover: #e89489;
+  --color-primary: #8B4E47;
+  --color-primary-hover: #723F3A;
+  --color-blush: #F4A79D;
   --color-background: #FBF9F4;
   --color-sidebar: #E3E3DB;
   --color-main: #31332E;
-  --color-muted: #8c938f;
+  --color-muted: #59605C;
   --color-accent: #E3E3DB;
-  --color-danger: #f2a6a6;
+  --color-danger: #B91C1C;
   --color-terracota: #8B4E47;
+  --color-border: #8E9692;
+  --color-border-subtle: #DDE2DF;
+  --color-focus: #1D4ED8;
 
   --shadow-glass: 0 8px 20px 0 rgba(0, 0, 0, 0.05);
 
@@ -21,6 +33,10 @@
 }
 
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+
   body {
     @apply bg-background text-main antialiased font-sans;
   }
@@ -28,30 +44,53 @@
   h1, h2, h3, h4, h5, h6, .font-serif {
     @apply font-serif;
   }
+
+  /* Anillo de foco de alto contraste solo para navegación por teclado */
+  :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
 }
 
-.glass-card {
-  @apply bg-white border border-[#e8eeee] rounded-[20px] shadow-glass;
+/*
+ * Clases base dentro de @layer components para que las utilidades de Tailwind v4
+ * (w-10, border-red-500, text-danger, ...) puedan sobrescribirlas en la cascada.
+ */
+@layer components {
+  .glass-card {
+    @apply bg-white border border-border-subtle rounded-[20px] shadow-glass;
+  }
+
+  .btn {
+    @apply px-5 py-2.5 min-h-11 rounded-xl font-medium transition-all duration-300 flex items-center gap-2 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-white hover:bg-primary-hover hover:-translate-y-0.5 hover:shadow-lg;
+  }
+
+  .btn-ghost {
+    @apply bg-transparent border border-border text-muted hover:bg-white hover:text-main;
+  }
+
+  .btn-icon {
+    @apply w-11 h-11 flex items-center justify-center bg-white border border-border rounded-lg transition-all hover:bg-primary hover:border-primary hover:text-white;
+  }
+
+  .form-control {
+    @apply w-full px-4 py-3 bg-background border border-border rounded-xl focus:border-primary focus:bg-white transition-all;
+  }
 }
 
-.btn {
-  @apply px-5 py-2.5 rounded-xl font-medium transition-all duration-300 flex items-center gap-2 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
-}
-
-.btn-primary {
-  @apply bg-primary text-white hover:bg-primary-hover hover:-translate-y-0.5 hover:shadow-lg;
-}
-
-.btn-ghost {
-  @apply bg-transparent border border-[#e8eeee] text-muted hover:bg-white hover:text-main;
-}
-
-.btn-icon {
-  @apply w-8 h-8 flex items-center justify-center bg-white border border-[#e8eeee] rounded-lg transition-all hover:bg-primary hover:border-primary hover:text-white hover:scale-110;
-}
-
-.form-control {
-  @apply w-full px-4 py-3 bg-background border border-[#e8eeee] rounded-xl focus:outline-none focus:border-primary focus:bg-white transition-all;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Custom scrollbar */
@@ -64,5 +103,45 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-[#e8eeee] rounded-full hover:bg-muted;
+  @apply bg-border-subtle rounded-full hover:bg-muted;
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 0 !important;
+  }
+
+  html,
+  body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  #print-area {
+    display: block !important;
+    width: 100% !important;
+  }
+
+  #print-area[data-print-mode="invoice"] #print-wrapper {
+    padding: 1.5cm;
+    width: 100%;
+  }
+
+  #print-area[data-print-mode="label"] {
+    padding: 5mm 10mm 10mm 10mm;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
