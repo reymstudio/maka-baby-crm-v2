@@ -1,0 +1,130 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function userProfilePath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function hasActiveProfile() {
+      return isAuthenticated()
+        && exists(userProfilePath())
+        && get(userProfilePath()).data.get('disabled', false) != true;
+    }
+
+    function currentRole() {
+      return request.auth.token.get('role', null) != null
+        ? request.auth.token.role
+        : (hasActiveProfile() ? get(userProfilePath()).data.get('role', 'None') : 'None');
+    }
+
+    function isSuperAdmin() {
+      return hasActiveProfile() && currentRole() == 'Super Admin';
+    }
+
+    function isAdmin() {
+      return hasActiveProfile() && currentRole() in ['Super Admin', 'Admin'];
+    }
+
+    function canCreateSale() {
+      return hasActiveProfile() && currentRole() in ['Super Admin', 'Admin', 'Vendedor'];
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidClient(data) {
+      return isNonEmptyString(data.name, 140)
+        && isNonEmptyString(data.phone, 30)
+        && isOptionalString(data, 'commercialName', 160)
+        && isOptionalString(data, 'email', 160)
+        && isOptionalString(data, 'address', 220)
+        && isOptionalString(data, 'complemento', 140)
+        && isOptionalString(data, 'barrio', 120)
+        && isOptionalString(data, 'ciudad', 100)
+        && isOptionalString(data, 'departamento', 100)
+        && isOptionalString(data, 'nit', 40)
+        && (!('archived' in data) || data.archived is bool);
+    }
+
+    function isValidSale(data) {
+      return isNonEmptyString(data.saleNumber, 24)
+        && isNonEmptyString(data.clientId, 128)
+        && isOptionalString(data, 'clientName', 160)
+        && data.items is list
+        && data.items.size() >= 1
+        && data.items.size() <= 100
+        && data.subtotal is number
+        && data.subtotal > 0
+        && data.discount is number
+        && data.discount >= 0
+        && data.discount <= data.subtotal
+        && data.grandTotal is number
+        && data.grandTotal == data.subtotal - data.discount
+        && data.status in ['Pendiente', 'Pagado', 'Cancelado']
+        && data.paid is bool
+        && data.paid == (data.status == 'Pagado')
+        && isOptionalString(data, 'paymentDate', 32)
+        && (data.status != 'Pagado' || (data.paymentDate is string && data.paymentDate.size() >= 10))
+        && isOptionalString(data, 'notes', 1000);
+    }
+
+    match /users/{userId} {
+      allow get: if (isAuthenticated() && request.auth.uid == userId) || isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && request.resource.data.uid == userId
+        && isNonEmptyString(request.resource.data.name, 120)
+        && isNonEmptyString(request.resource.data.email, 160)
+        && request.resource.data.role in ['Super Admin', 'Admin', 'Vendedor', 'Visita'];
+      allow update: if isSuperAdmin()
+        || (
+          hasActiveProfile()
+          && request.auth.uid == userId
+          && currentRole() != 'Visita'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'updatedAt'])
+          && isNonEmptyString(request.resource.data.name, 120)
+        );
+      allow delete: if isSuperAdmin() && request.auth.uid != userId;
+    }
+
+    match /clients/{clientId} {
+      allow read: if hasActiveProfile();
+      allow create, update: if isAdmin() && isValidClient(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /sales/{saleId} {
+      allow read: if hasActiveProfile();
+      allow create: if canCreateSale() && isValidSale(request.resource.data);
+      allow update: if isAdmin() && isValidSale(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /counters/{counterId} {
+      allow read: if canCreateSale();
+      allow create: if canCreateSale()
+        && request.resource.data.lastSeq is int
+        && request.resource.data.lastSeq >= 1;
+      allow update: if canCreateSale()
+        && request.resource.data.lastSeq is int
+        && request.resource.data.lastSeq == resource.data.lastSeq + 1;
+      allow delete: if false;
+    }
+
+    match /settings/{docId} {
+      allow read: if hasActiveProfile();
+      allow write: if isAdmin();
+    }
+  }
+}

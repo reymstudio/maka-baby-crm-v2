@@ -2,11 +2,14 @@
   "name": "v2",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit --incremental false",
+    "test": "node --import ./tests/register-paths.mjs --test tests/*.test.ts"
   },
   "dependencies": {
     "clsx": "^2.1.1",
