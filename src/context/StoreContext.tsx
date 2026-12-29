@@ -38,6 +38,8 @@ export interface StoreContextValue {
   companyProfile: CompanyProfile | null;
   loading: boolean;
   error: string | null;
+  isSalesTruncated: boolean;
+  isClientsTruncated: boolean;
   retryStore: () => void;
   addClient: (client: Omit<Client, 'id'>) => Promise<void>;
   updateClient: (id: string, client: Partial<Client>) => Promise<void>;
@@ -77,6 +79,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!subKey) return;
     const key = subKey;
+    let cancelled = false;
+
+    const clearErrorForKey = () => {
+      setErrorState((prev) => (prev && prev.key === key ? null : prev));
+    };
 
     const clientsQuery = query(
       collection(db, 'clients'),
@@ -92,6 +99,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const unsubClients = onSnapshot(
       clientsQuery,
       (snapshot) => {
+        clearErrorForKey();
         setClientsState({
           key,
           data: snapshot.docs.map((snap) => normalizeClient(snap.id, snap.data())),
@@ -102,13 +110,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           key,
           message: getFriendlyFirebaseError(err, 'No se pudieron cargar los clientes.'),
         });
-        setClientsState((prev) => ({ key, data: prev?.data ?? [] }));
+        setClientsState((prev) => ({
+          key,
+          data: prev && prev.key === key ? prev.data : [],
+        }));
       }
     );
 
     const unsubSales = onSnapshot(
       salesQuery,
       (snapshot) => {
+        clearErrorForKey();
         setSalesState({
           key,
           data: snapshot.docs.map((snap) => normalizeSale(snap.id, snap.data())),
@@ -119,7 +131,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           key,
           message: getFriendlyFirebaseError(err, 'No se pudieron cargar las ventas.'),
         });
-        setSalesState((prev) => ({ key, data: prev?.data ?? [] }));
+        setSalesState((prev) => ({
+          key,
+          data: prev && prev.key === key ? prev.data : [],
+        }));
       }
     );
 
@@ -129,6 +144,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       unsubUsers = onSnapshot(
         usersQuery,
         (snapshot) => {
+          clearErrorForKey();
           setUsersState({
             key,
             data: snapshot.docs
@@ -141,37 +157,43 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             key,
             message: getFriendlyFirebaseError(err, 'No se pudo cargar la lista de usuarios.'),
           });
-          setUsersState((prev) => ({ key, data: prev?.data ?? [] }));
+          setUsersState((prev) => ({
+            key,
+            data: prev && prev.key === key ? prev.data : [],
+          }));
         }
       );
     }
 
     void settingsService
       .getCompanyProfile()
-      .then((profile) => setProfileState({ key, data: profile }))
+      .then((profile) => {
+        if (!cancelled) setProfileState({ key, data: profile });
+      })
       .catch(() => {
         // Perfil de remitente opcional
-        setProfileState({ key, data: null });
+        if (!cancelled) setProfileState({ key, data: null });
       });
 
     return () => {
+      cancelled = true;
       unsubClients();
       unsubSales();
       if (unsubUsers) unsubUsers();
     };
   }, [subKey, isSuperAdmin]);
 
-  // Datos derivados: si no hay usuario se exponen colecciones vacías sin setState en efectos
+  // Datos derivados: acotados estrictamente a subKey para nunca filtrar datos de otra sesión
   const allClients = useMemo(
-    () => (subKey && clientsState ? clientsState.data : []),
+    () => (subKey && clientsState?.key === subKey ? clientsState.data : []),
     [subKey, clientsState]
   );
   const sales = useMemo(
-    () => (subKey && salesState ? salesState.data : []),
+    () => (subKey && salesState?.key === subKey ? salesState.data : []),
     [subKey, salesState]
   );
   const users = useMemo(
-    () => (subKey && isSuperAdmin && usersState ? usersState.data : []),
+    () => (subKey && isSuperAdmin && usersState?.key === subKey ? usersState.data : []),
     [subKey, isSuperAdmin, usersState]
   );
   const [companyProfileOverride, setCompanyProfileOverride] = useState<{
@@ -181,9 +203,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const companyProfile: CompanyProfile | null =
     companyProfileOverride && companyProfileOverride.key === subKey
       ? companyProfileOverride.data
-      : subKey && profileState
+      : subKey && profileState?.key === subKey
         ? profileState.data
         : null;
+
+  const isSalesTruncated = sales.length >= SALES_QUERY_LIMIT;
+  const isClientsTruncated = allClients.length >= CLIENTS_QUERY_LIMIT;
 
   const loadingClients = subKey !== null && clientsState?.key !== subKey;
   const loadingSales = subKey !== null && salesState?.key !== subKey;
@@ -249,6 +274,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       companyProfile,
       loading,
       error,
+      isSalesTruncated,
+      isClientsTruncated,
       retryStore,
       addClient,
       updateClient,
@@ -266,6 +293,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       companyProfile,
       loading,
       error,
+      isSalesTruncated,
+      isClientsTruncated,
       retryStore,
       addClient,
       updateClient,

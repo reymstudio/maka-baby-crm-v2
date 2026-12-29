@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   Plus,
@@ -83,8 +83,10 @@ export default function SalesPage() {
   const [printData, setPrintData] = useState<{ sale: Sale; type: 'invoice' | 'label' } | null>(
     null
   );
+  const printTriggeredRef = useRef(false);
 
   const currentMonthKey = useMemo(() => getMonthKey(new Date()), []);
+  const hasSearch = deferredSearch.trim().length > 0;
 
   const isAdmin =
     user?.role === USER_ROLES.ADMIN || user?.role === USER_ROLES.SUPER_ADMIN;
@@ -93,22 +95,27 @@ export default function SalesPage() {
   const canEditOrDelete = isAdmin;
 
   useEffect(() => {
-    if (!printData) return;
+    if (!printData) {
+      printTriggeredRef.current = false;
+      return;
+    }
 
     const handleAfterPrint = () => {
+      printTriggeredRef.current = false;
       setPrintData(null);
     };
 
     window.addEventListener('afterprint', handleAfterPrint);
-    const timer = window.setTimeout(() => {
-      window.print();
-    }, 120);
-
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener('afterprint', handleAfterPrint);
     };
   }, [printData]);
+
+  const handlePrintReady = useCallback(() => {
+    if (printTriggeredRef.current) return;
+    printTriggeredRef.current = true;
+    window.print();
+  }, []);
 
   const toggleMonth = (monthKey: string) => {
     setExpandedMonths((prev) => ({
@@ -330,7 +337,7 @@ export default function SalesPage() {
             <div className="hidden md:block space-y-6">
               {sortedMonths.map((monthKey) => {
                 const isCurrent = monthKey === currentMonthKey;
-                const isExpanded = expandedMonths[monthKey] ?? isCurrent;
+                const isExpanded = hasSearch ? true : (expandedMonths[monthKey] ?? isCurrent);
                 const monthSales = groupedSalesByMonth[monthKey] ?? [];
                 const monthLabel = formatMonthKeyLabel(monthKey);
                 const monthTotal = monthSales
@@ -561,7 +568,7 @@ export default function SalesPage() {
             <div className="md:hidden space-y-6">
               {sortedMonths.map((monthKey) => {
                 const isCurrent = monthKey === currentMonthKey;
-                const isExpanded = expandedMonths[monthKey] ?? isCurrent;
+                const isExpanded = hasSearch ? true : (expandedMonths[monthKey] ?? isCurrent);
                 const monthSales = groupedSalesByMonth[monthKey] ?? [];
                 const monthLabel = formatMonthKeyLabel(monthKey);
 
@@ -668,13 +675,29 @@ export default function SalesPage() {
                                         <Edit2 className="w-4 h-4" />
                                         Editar
                                       </button>
+                                      {sale.status !== SALE_STATUS.CANCELADO && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() =>
+                                            setConfirmAction({ type: 'cancel', sale })
+                                          }
+                                          className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white text-muted border border-[#c6ccc8] rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                        >
+                                          <Ban className="w-4 h-4" />
+                                          Anular
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         disabled={isBusy}
                                         onClick={() =>
                                           setConfirmAction({ type: 'delete', sale })
                                         }
-                                        className="flex items-center justify-center gap-2 px-4 min-h-11 bg-red-50 text-danger border border-red-200 rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                        className={cn(
+                                          'flex items-center justify-center gap-2 px-4 min-h-11 bg-red-50 text-danger border border-red-200 rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all',
+                                          sale.status !== SALE_STATUS.CANCELADO && 'col-span-2'
+                                        )}
                                       >
                                         <Trash2 className="w-4 h-4" />
                                         Borrar
@@ -719,6 +742,7 @@ export default function SalesPage() {
         <SaleForm
           sale={editingSale}
           clients={clients}
+          fallbackClient={editingSale ? clientMap.get(editingSale.clientId) ?? null : null}
           onClose={() => setIsModalOpen(false)}
           onSubmit={async (data) => {
             if (editingSale) {
@@ -836,6 +860,7 @@ export default function SalesPage() {
           client={printClient}
           type={printData.type}
           companyProfile={companyProfile}
+          onReady={handlePrintReady}
         />
       )}
     </>

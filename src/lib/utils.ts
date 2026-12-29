@@ -48,38 +48,33 @@ export function formatCurrency(amount: number): string {
 }
 
 /**
- * Parsea de forma segura cualquier fecha (Date, ISO string, YYYY-MM-DD, Timestamp de Firestore u objeto {seconds}).
- * Las cadenas YYYY-MM-DD puras se anclan al mediodía de Bogotá (-05:00) para evitar cambios de día por UTC.
+ * Convierte valores Date, número (epoch ms), Firestore Timestamp (`toDate()`) u objeto `{ seconds }` a `Date`.
+ * Retorna `null` para cadenas (cada llamador decide cómo anclar fechas YYYY-MM-DD) o valores inválidos.
  */
-export function parseDateValue(value: unknown): Date | null {
+export function coerceNonStringDate(value: unknown): Date | null {
   if (!value) return null;
-
   let date: Date | null = null;
 
-  if (value instanceof Date) {
-    date = value;
-  } else if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) return null;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-      date = new Date(`${trimmed}T12:00:00-05:00`);
-    } else {
-      date = new Date(trimmed);
+  try {
+    if (value instanceof Date) {
+      date = value;
+    } else if (typeof value === 'number') {
+      date = new Date(value);
+    } else if (typeof value === 'object' && value !== null) {
+      if (
+        'toDate' in value &&
+        typeof (value as { toDate: unknown }).toDate === 'function'
+      ) {
+        date = (value as { toDate: () => Date }).toDate();
+      } else if (
+        'seconds' in value &&
+        typeof (value as { seconds: unknown }).seconds === 'number'
+      ) {
+        date = new Date((value as { seconds: number }).seconds * 1000);
+      }
     }
-  } else if (typeof value === 'number') {
-    date = new Date(value);
-  } else if (typeof value === 'object' && value !== null) {
-    if (
-      'toDate' in value &&
-      typeof (value as { toDate: unknown }).toDate === 'function'
-    ) {
-      date = (value as { toDate: () => Date }).toDate();
-    } else if (
-      'seconds' in value &&
-      typeof (value as { seconds: unknown }).seconds === 'number'
-    ) {
-      date = new Date((value as { seconds: number }).seconds * 1000);
-    }
+  } catch {
+    return null;
   }
 
   if (!date || Number.isNaN(date.getTime())) {
@@ -87,6 +82,25 @@ export function parseDateValue(value: unknown): Date | null {
   }
 
   return date;
+}
+
+/**
+ * Parsea de forma segura cualquier fecha (Date, ISO string, YYYY-MM-DD, Timestamp de Firestore u objeto {seconds}).
+ * Las cadenas YYYY-MM-DD puras se anclan al mediodía de Bogotá (-05:00) para evitar cambios de día por UTC.
+ */
+export function parseDateValue(value: unknown): Date | null {
+  if (!value) return null;
+
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+      ? new Date(`${trimmed}T12:00:00-05:00`)
+      : new Date(trimmed);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  return coerceNonStringDate(value);
 }
 
 export function isValidDate(date: Date | null | undefined): date is Date {

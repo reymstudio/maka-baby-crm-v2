@@ -10,11 +10,13 @@ import {
   type ValidatedSaleInput,
 } from '@/lib/validation';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
+import { buildClientSnapshot } from '@/services/firebase.service';
 import { Modal } from '@/components/ui/Modal';
 
 interface SaleFormProps {
   sale?: Sale | null;
   clients: Client[];
+  fallbackClient?: Client | null;
   onSubmit: (saleData: ValidatedSaleInput) => Promise<void>;
   onClose: () => void;
 }
@@ -29,7 +31,13 @@ function nextLocalKey(): string {
   return `row-${Date.now()}-${localRowCounter}`;
 }
 
-export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) => {
+export const SaleForm = ({
+  sale,
+  clients,
+  fallbackClient,
+  onSubmit,
+  onClose,
+}: SaleFormProps) => {
   const formId = useId();
 
   const [clientId, setClientId] = useState(sale?.clientId || '');
@@ -100,11 +108,19 @@ export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) =>
     if (loading) return;
     setFormError('');
 
-    const client = clients.find((c) => c.id === clientId);
+    const client =
+      clients.find((c) => c.id === clientId) ??
+      (fallbackClient && fallbackClient.id === clientId ? fallbackClient : undefined);
+    const clientChanged = Boolean(sale && sale.clientId !== clientId);
+    const clientSnapshot = clientChanged
+      ? buildClientSnapshot(client, client?.name || 'Cliente')
+      : sale?.clientSnapshot ??
+        (client ? buildClientSnapshot(client, client.name) : undefined);
+
     const validation = validateSaleInput({
       clientId,
       clientName: client?.name || sale?.clientName || 'Cliente',
-      clientSnapshot: sale?.clientSnapshot,
+      clientSnapshot,
       items: items.map((item, index) => ({
         id: String(index),
         description: item.description,
@@ -190,6 +206,18 @@ export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) =>
                 {c.phone ? `(${c.phone})` : ''}
               </option>
             ))}
+            {sale &&
+              !clients.some((c) => c.id === sale.clientId) && (
+                <option value={sale.clientId}>
+                  {(fallbackClient?.commercialName ||
+                    fallbackClient?.name ||
+                    sale.clientSnapshot?.commercialName ||
+                    sale.clientSnapshot?.name ||
+                    sale.clientName ||
+                    'Cliente')}{' '}
+                  (archivado)
+                </option>
+              )}
           </select>
         </div>
 
@@ -349,7 +377,7 @@ export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) =>
               id={`${formId}-notes`}
               type="text"
               disabled={loading}
-              maxLength={500}
+              maxLength={1000}
               placeholder="Ej: Pago contraentrega / indicaciones..."
               className="form-control py-2 h-10 text-sm"
               value={notes}
@@ -371,7 +399,7 @@ export const SaleForm = ({ sale, clients, onSubmit, onClose }: SaleFormProps) =>
             <button
               type="submit"
               className="btn btn-primary px-4 sm:px-6 h-11 text-sm flex-1 sm:flex-initial justify-center"
-              disabled={loading || clients.length === 0}
+              disabled={loading || (!sale && clients.length === 0)}
             >
               {loading ? 'Guardando...' : sale ? 'Actualizar Venta' : 'Registrar Venta'}
             </button>

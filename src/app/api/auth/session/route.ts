@@ -14,9 +14,9 @@ async function verifyWithIdentityToolkit(idToken: string, expectedUid: string): 
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
   if (!apiKey) return 'revoked';
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 4000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
     const res = await fetch(
       `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
       {
@@ -27,7 +27,6 @@ async function verifyWithIdentityToolkit(idToken: string, expectedUid: string): 
         cache: 'no-store',
       }
     );
-    clearTimeout(timeout);
 
     if (!res.ok) {
       return 'revoked';
@@ -41,6 +40,8 @@ async function verifyWithIdentityToolkit(idToken: string, expectedUid: string): 
     return 'valid';
   } catch {
     return 'unreachable';
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -63,6 +64,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { ok: false, error: 'La sesión fue revocada o la cuenta está deshabilitada.' },
         { status: 401 }
+      );
+    }
+    if (remoteCheck === 'unreachable') {
+      return NextResponse.json(
+        { ok: false, error: 'No se pudo verificar la sesión con el servicio de autenticación.' },
+        { status: 503 }
       );
     }
 

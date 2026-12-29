@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { APP_CONFIG } from '@/config/app.config';
 import type { Client, CompanyProfile, Sale } from '@/types';
@@ -8,9 +11,47 @@ interface PrintViewProps {
   client: Client;
   type: 'invoice' | 'label';
   companyProfile?: CompanyProfile | null;
+  onReady?: () => void;
 }
 
-export const PrintView = ({ sale, client, type, companyProfile }: PrintViewProps) => {
+export const PrintView = ({
+  sale,
+  client,
+  type,
+  companyProfile,
+  onReady,
+}: PrintViewProps) => {
+  const readyFiredRef = useRef(false);
+  const logoRef = useRef<HTMLImageElement | null>(null);
+  const onReadyRef = useRef(onReady);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
+
+  useEffect(() => {
+    readyFiredRef.current = false;
+    const notifyReady = () => {
+      if (readyFiredRef.current) return;
+      readyFiredRef.current = true;
+      onReadyRef.current?.();
+    };
+
+    const img = logoRef.current;
+    if (img?.complete) {
+      const frame = window.requestAnimationFrame(notifyReady);
+      return () => window.cancelAnimationFrame(frame);
+    }
+
+    const fallbackTimer = window.setTimeout(notifyReady, 1500);
+    return () => window.clearTimeout(fallbackTimer);
+  }, [sale.id, type]);
+
+  const handleLogoSettled = () => {
+    if (readyFiredRef.current) return;
+    readyFiredRef.current = true;
+    onReadyRef.current?.();
+  };
   const snap = sale.clientSnapshot;
   const resolvedName = client.name || snap?.name || sale.clientName || 'N/A';
   const resolvedCommercial = client.commercialName || snap?.commercialName || '';
@@ -37,12 +78,15 @@ export const PrintView = ({ sale, client, type, companyProfile }: PrintViewProps
             <div className="flex justify-between items-center mb-14">
               <div className="w-[3.5cm]">
                 <Image
+                  ref={logoRef}
                   src="/logo.png"
                   alt="Logo MÄKA Baby"
                   width={160}
                   height={160}
                   unoptimized
                   priority
+                  onLoad={handleLogoSettled}
+                  onError={handleLogoSettled}
                   className="w-full h-auto"
                 />
               </div>
@@ -232,12 +276,15 @@ export const PrintView = ({ sale, client, type, companyProfile }: PrintViewProps
 
           <div className="w-[3.6cm] shrink-0">
             <Image
+              ref={logoRef}
               src="/logo.png"
               alt="Logo MÄKA Baby"
               width={150}
               height={150}
               unoptimized
               priority
+              onLoad={handleLogoSettled}
+              onError={handleLogoSettled}
               className="w-full h-auto"
             />
           </div>

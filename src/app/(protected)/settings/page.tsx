@@ -176,11 +176,14 @@ function CompanyProfileForm({
   );
 }
 
-export default function SettingsPage() {
-  const { user } = useAuth();
-  const { companyProfile, saveCompanyProfile } = useStore();
-
-  const [name, setName] = useState(user?.name || '');
+function UserProfileForm({
+  user,
+  isReadOnlyRole,
+}: {
+  user: NonNullable<ReturnType<typeof useAuth>['user']>;
+  isReadOnlyRole: boolean;
+}) {
+  const [name, setName] = useState(user.name || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -188,17 +191,13 @@ export default function SettingsPage() {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
 
-  const isReadOnlyRole = user?.role === USER_ROLES.VISITA;
-  const isAdmin =
-    user?.role === USER_ROLES.ADMIN || user?.role === USER_ROLES.SUPER_ADMIN;
-
   const handleUpdateProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loadingProfile) return;
     setSuccess('');
     setError('');
 
-    if (!auth.currentUser || !user) return;
+    if (!auth.currentUser) return;
     if (isReadOnlyRole) {
       setError('El rol Visita no tiene permisos para modificar el perfil.');
       return;
@@ -218,6 +217,10 @@ export default function SettingsPage() {
       }
       if (!currentPassword) {
         setError('Ingresa tu contraseña actual para confirmar el cambio de clave.');
+        return;
+      }
+      if (!auth.currentUser.email) {
+        setError('Tu cuenta no tiene un correo electrónico asociado para cambiar la contraseña.');
         return;
       }
     }
@@ -253,6 +256,140 @@ export default function SettingsPage() {
   };
 
   return (
+    <div className="glass-card p-6 sm:p-8 rounded-2xl lg:rounded-3xl">
+      <form onSubmit={handleUpdateProfile} className="space-y-4 sm:space-y-5">
+        {success && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 sm:p-4 bg-green-50 text-green-800 rounded-xl sm:rounded-2xl border border-green-200 text-sm"
+          >
+            {success}
+          </div>
+        )}
+        {error && (
+          <div
+            role="alert"
+            className="p-3.5 sm:p-4 bg-red-50 text-danger rounded-xl sm:rounded-2xl border border-red-200 text-sm"
+          >
+            {error}
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="profileName"
+            className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
+          >
+            <UserIcon className="w-4 h-4" /> Nombre Completo *
+          </label>
+          <input
+            id="profileName"
+            type="text"
+            className="form-control disabled:opacity-60 disabled:cursor-not-allowed"
+            value={name}
+            disabled={isReadOnlyRole || loadingProfile}
+            onChange={(e) => setName(e.target.value)}
+            required
+          />
+        </div>
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="profileEmail"
+            className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
+          >
+            <Mail className="w-4 h-4" /> Correo Electrónico
+          </label>
+          <input
+            id="profileEmail"
+            type="email"
+            aria-describedby="profileEmailNote"
+            className="form-control opacity-60 cursor-not-allowed"
+            value={user.email ?? ''}
+            disabled
+          />
+          <p id="profileEmailNote" className="text-xs text-muted ml-2">
+            El correo electrónico no se puede cambiar por seguridad.
+          </p>
+        </div>
+
+        <div className="space-y-1.5 pt-2">
+          <label
+            htmlFor="profileNewPassword"
+            className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
+          >
+            <Lock className="w-4 h-4" /> Nueva Contraseña (mín. {APP_CONFIG.passwordMinLength} caracteres, letras y números)
+          </label>
+          <div className="relative">
+            <input
+              id="profileNewPassword"
+              type={showNewPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              className="form-control pr-12 disabled:opacity-60 disabled:cursor-not-allowed"
+              placeholder="Dejar en blanco para no cambiar"
+              value={newPassword}
+              disabled={isReadOnlyRole || loadingProfile}
+              onChange={(e) => setNewPassword(e.target.value)}
+              minLength={APP_CONFIG.passwordMinLength}
+            />
+            {newPassword && (
+              <button
+                type="button"
+                aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                onClick={() => setShowNewPassword((prev) => !prev)}
+                className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-muted hover:text-terracota rounded-lg"
+              >
+                {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {newPassword && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="profileCurrentPassword"
+              className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
+            >
+              <Lock className="w-4 h-4" /> Contraseña Actual (requerida para confirmar) *
+            </label>
+            <input
+              id="profileCurrentPassword"
+              type="password"
+              autoComplete="current-password"
+              className="form-control"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </div>
+        )}
+
+        <div className="pt-3 sm:pt-4">
+          <button
+            type="submit"
+            className="btn btn-primary w-full justify-center h-11 sm:h-12 text-sm sm:text-base"
+            disabled={loadingProfile || isReadOnlyRole}
+          >
+            <Save className="w-5 h-5" />
+            {loadingProfile ? 'Guardando...' : 'Guardar Cambios'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  const { user } = useAuth();
+  const { companyProfile, saveCompanyProfile } = useStore();
+
+  const isReadOnlyRole = user?.role === USER_ROLES.VISITA;
+  const isAdmin =
+    user?.role === USER_ROLES.ADMIN || user?.role === USER_ROLES.SUPER_ADMIN;
+
+  return (
     <div className="max-w-2xl mx-auto space-y-6 lg:space-y-8">
       <header>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Mi Perfil</h1>
@@ -261,128 +398,13 @@ export default function SettingsPage() {
         </p>
       </header>
 
-      <div className="glass-card p-6 sm:p-8 rounded-2xl lg:rounded-3xl">
-        <form onSubmit={handleUpdateProfile} className="space-y-4 sm:space-y-5">
-          {success && (
-            <div
-              role="status"
-              aria-live="polite"
-              className="p-3.5 sm:p-4 bg-green-50 text-green-800 rounded-xl sm:rounded-2xl border border-green-200 text-sm"
-            >
-              {success}
-            </div>
-          )}
-          {error && (
-            <div
-              role="alert"
-              className="p-3.5 sm:p-4 bg-red-50 text-danger rounded-xl sm:rounded-2xl border border-red-200 text-sm"
-            >
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="profileName"
-              className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
-            >
-              <UserIcon className="w-4 h-4" /> Nombre Completo *
-            </label>
-            <input
-              id="profileName"
-              type="text"
-              className="form-control disabled:opacity-60 disabled:cursor-not-allowed"
-              value={name}
-              disabled={isReadOnlyRole || loadingProfile}
-              onChange={(e) => setName(e.target.value)}
-              required
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label
-              htmlFor="profileEmail"
-              className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
-            >
-              <Mail className="w-4 h-4" /> Correo Electrónico
-            </label>
-            <input
-              id="profileEmail"
-              type="email"
-              aria-describedby="profileEmailNote"
-              className="form-control opacity-60 cursor-not-allowed"
-              value={user?.email ?? ''}
-              disabled
-            />
-            <p id="profileEmailNote" className="text-xs text-muted ml-2">
-              El correo electrónico no se puede cambiar por seguridad.
-            </p>
-          </div>
-
-          <div className="space-y-1.5 pt-2">
-            <label
-              htmlFor="profileNewPassword"
-              className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
-            >
-              <Lock className="w-4 h-4" /> Nueva Contraseña (mín. {APP_CONFIG.passwordMinLength} caracteres, letras y números)
-            </label>
-            <div className="relative">
-              <input
-                id="profileNewPassword"
-                type={showNewPassword ? 'text' : 'password'}
-                autoComplete="new-password"
-                className="form-control pr-12 disabled:opacity-60 disabled:cursor-not-allowed"
-                placeholder="Dejar en blanco para no cambiar"
-                value={newPassword}
-                disabled={isReadOnlyRole || loadingProfile}
-                onChange={(e) => setNewPassword(e.target.value)}
-                minLength={APP_CONFIG.passwordMinLength}
-              />
-              {newPassword && (
-                <button
-                  type="button"
-                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  onClick={() => setShowNewPassword((prev) => !prev)}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-muted hover:text-terracota rounded-lg"
-                >
-                  {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              )}
-            </div>
-          </div>
-
-          {newPassword && (
-            <div className="space-y-1.5">
-              <label
-                htmlFor="profileCurrentPassword"
-                className="text-xs sm:text-sm font-semibold text-muted flex items-center gap-2 ml-1"
-              >
-                <Lock className="w-4 h-4" /> Contraseña Actual (requerida para confirmar) *
-              </label>
-              <input
-                id="profileCurrentPassword"
-                type="password"
-                autoComplete="current-password"
-                className="form-control"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="pt-3 sm:pt-4">
-            <button
-              type="submit"
-              className="btn btn-primary w-full justify-center h-11 sm:h-12 text-sm sm:text-base"
-              disabled={loadingProfile || isReadOnlyRole}
-            >
-              <Save className="w-5 h-5" />
-              {loadingProfile ? 'Guardando...' : 'Guardar Cambios'}
-            </button>
-          </div>
-        </form>
-      </div>
+      {user && (
+        <UserProfileForm
+          key={`${user.uid}:${user.name}`}
+          user={user}
+          isReadOnlyRole={isReadOnlyRole}
+        />
+      )}
 
       {isAdmin && (
         <CompanyProfileForm

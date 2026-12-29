@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  MAX_SALE_ITEMS,
   parsePriceInput,
+  sanitizeClientSnapshot,
   validateClientInput,
+  validateCompanyProfile,
   validatePasswordPolicy,
   validateSaleInput,
 } from '@/lib/validation';
+import { coerceNonStringDate } from '@/lib/utils';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import { verifyFirebaseJwtClaims } from '@/lib/session';
 import {
@@ -16,6 +20,7 @@ import {
   normalizeFirestoreDate,
   normalizeSale,
   normalizeUser,
+  userService,
 } from '@/services/firebase.service';
 
 function buildUnsignedJwt(payload: Record<string, unknown>): string {
@@ -26,6 +31,8 @@ function buildUnsignedJwt(payload: Record<string, unknown>): string {
 
 test('Fase 1 Backend — parsePriceInput evita multiplicación x100 con decimales y soporta miles COP', () => {
   assert.equal(parsePriceInput('15000.00'), 15000);
+  assert.equal(parsePriceInput('1500.99'), 1501);
+  assert.equal(parsePriceInput(1500.99), 1501);
   assert.equal(parsePriceInput('15,000.00'), 15000);
   assert.equal(parsePriceInput('15.000,00'), 15000);
   assert.equal(parsePriceInput('15.000'), 15000);
@@ -173,4 +180,97 @@ test('Fase 1 Backend — firestore.rules versionado y sin firebase.config.ts har
   assert.equal(rules.includes("affectedKeys().hasOnly(['name', 'updatedAt'])"), true);
   assert.equal(rules.includes('data.grandTotal == data.subtotal - data.discount'), true);
   assert.equal(rules.includes('request.resource.data.lastSeq == resource.data.lastSeq + 1'), true);
+});
+
+test('Revisión — sanitizeClientSnapshot y validateSaleInput limpian snapshots y límites', () => {
+  assert.equal(sanitizeClientSnapshot(null), undefined);
+  assert.equal(sanitizeClientSnapshot({ name: '   ' }), undefined);
+
+  const sanitized = sanitizeClientSnapshot({
+    name: '  Ana   López ',
+    email: '  ANA@MAIL.COM ',
+    unexpectedField: 'debe-ignorarse',
+  } as Record<string, unknown>);
+  assert.deepEqual(sanitized, {
+    name: 'Ana López',
+    commercialName: undefined,
+    phone: undefined,
+    email: 'ana@mail.com',
+    address: undefined,
+    complemento: undefined,
+    barrio: undefined,
+    ciudad: undefined,
+    departamento: undefined,
+    nit: undefined,
+  });
+  assert.equal('unexpectedField' in (sanitized as object), false);
+
+  const fullDiscount = validateSaleInput({
+    clientId: 'c1',
+    items: [{ id: '1', description: 'Cobija', quantity: 1, price: 20000 }],
+    discount: 20000,
+  });
+  assert.equal(fullDiscount.ok, false);
+
+  const tooManyItems = validateSaleInput({
+    clientId: 'c1',
+    items: Array.from({ length: MAX_SALE_ITEMS + 1 }, (_, i) => ({
+      id: String(i),
+      description: `Prod ${i}`,
+      quantity: 1,
+      price: 1000,
+    })),
+  });
+  assert.equal(tooManyItems.ok, false);
+});
+
+test('Revisión — validateCompanyProfile y coerción de fechas seguras', () => {
+  assert.equal(validateCompanyProfile({ senderName: 'A' }).ok, false);
+  const validProfile = validateCompanyProfile({
+    senderName: '  MÄKA Baby ',
+    addressLine1: 'Calle 10 #20-30',
+    city: 'Bogotá',
+    phone: '3001234567',
+  });
+  assert.equal(validProfile.ok, true);
+  if (validProfile.ok) {
+    assert.equal(validProfile.data.senderName, 'MÄKA Baby');
+  }
+
+  assert.equal(coerceNonStringDate(null), null);
+  assert.equal(coerceNonStringDate('2026-12-07'), null);
+  assert.equal(
+    coerceNonStringDate({
+      toDate: () => {
+        throw new Error('corrupt timestamp');
+      },
+    }),
+    null
+  );
+  assert.equal(
+    coerceNonStringDate({ toDate: () => new Date('2025-01-01T00:00:00.000Z') })?.toISOString(),
+    '2025-01-01T00:00:00.000Z'
+  );
+});
+
+test('Revisión — userService.create rechaza roles inválidos en lugar de escalar a Vendedor', async () => {
+  await assert.rejects(
+    () =>
+      userService.create('uid-test', {
+        name: 'Prueba',
+        email: 'prueba@test.com',
+        role: 'RolInventado' as never,
+      }),
+    /rol de usuario/i
+  );
+});
+
+test('Revisión — sesión API falla cerrado cuando Identity Toolkit no responde', () => {
+  const routeSrc = fs.readFileSync(
+    path.join(process.cwd(), 'src/app/api/auth/session/route.ts'),
+    'utf8'
+  );
+  assert.match(routeSrc, /remoteCheck === 'unreachable'/);
+  assert.match(routeSrc, /status:\s*503/);
+  assert.match(routeSrc, /finally\s*\{\s*clearTimeout\(timeout\);/);
 });

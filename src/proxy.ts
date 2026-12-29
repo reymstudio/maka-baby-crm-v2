@@ -8,10 +8,6 @@ const PROTECTED_PREFIXES = ['/dashboard', '/sales', '/clients', '/users', '/sett
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (pathname === '/register') {
-    return NextResponse.redirect(new URL('/login', request.url));
-  }
-
   const isProtected = PROTECTED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
   );
@@ -38,7 +34,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/register',
     '/dashboard/:path*',
     '/sales/:path*',
     '/clients/:path*',

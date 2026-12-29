@@ -5,7 +5,15 @@ import {
   VALID_SALE_STATUSES,
   VALID_USER_ROLES,
 } from '@/config/app.config';
-import type { Client, CompanyProfile, Sale, SaleItem, SaleStatus, UserRole } from '@/types';
+import type {
+  Client,
+  ClientSnapshot,
+  CompanyProfile,
+  Sale,
+  SaleItem,
+  SaleStatus,
+  UserRole,
+} from '@/types';
 
 export const MAX_SAFE_PRICE = 1_000_000_000;
 export const MAX_SALE_ITEMS = 100;
@@ -40,29 +48,29 @@ export function parsePriceInput(raw: string | number): number {
 
   if (!cleaned || cleaned.startsWith('-')) return 0;
 
-  let integerPart = cleaned;
+  let parsedValue = 0;
 
   // Formato con coma decimal: "15.000,00" o "15000,50"
   if (/^[\d.]+,\d{1,2}$/.test(cleaned)) {
-    integerPart = cleaned.replace(/,\d{1,2}$/, '').replace(/\./g, '');
+    const normalized = cleaned.replace(/\./g, '').replace(',', '.');
+    parsedValue = Math.round(Number.parseFloat(normalized));
   }
   // Formato con coma de miles y punto decimal: "15,000.00"
   else if (/^[\d,]+\.\d{1,2}$/.test(cleaned) && cleaned.includes(',')) {
-    integerPart = cleaned.replace(/\.\d{1,2}$/, '').replace(/,/g, '');
+    const normalized = cleaned.replace(/,/g, '');
+    parsedValue = Math.round(Number.parseFloat(normalized));
   }
   // Formato con punto decimal (1 o 2 decimales, distinto de miles .000 de 3 dígitos): "15000.00", "500.00", "150.5"
   else if (/^\d+\.\d{1,2}$/.test(cleaned)) {
-    integerPart = cleaned.replace(/\.\d{1,2}$/, '');
+    parsedValue = Math.round(Number.parseFloat(cleaned));
   } else {
-    integerPart = cleaned.replace(/\D/g, '');
+    const digitsOnly = cleaned.replace(/\D/g, '');
+    if (!digitsOnly) return 0;
+    parsedValue = Number.parseInt(digitsOnly, 10);
   }
 
-  const digitsOnly = integerPart.replace(/\D/g, '');
-  if (!digitsOnly) return 0;
-
-  const parsed = Number.parseInt(digitsOnly, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
-  return Math.min(parsed, MAX_SAFE_PRICE);
+  if (!Number.isFinite(parsedValue) || parsedValue <= 0) return 0;
+  return Math.min(parsedValue, MAX_SAFE_PRICE);
 }
 
 export function isValidLocalDateString(value: unknown): value is string {
@@ -97,6 +105,26 @@ export function validatePasswordPolicy(password: string): string | null {
 function sanitizeText(value: unknown, maxLength: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().replace(/\s+/g, ' ').slice(0, maxLength);
+}
+
+export function sanitizeClientSnapshot(raw: unknown): ClientSnapshot | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const data = raw as Record<string, unknown>;
+  const name = sanitizeText(data.name, 140);
+  if (!name) return undefined;
+
+  return {
+    name,
+    commercialName: sanitizeText(data.commercialName, 160) || undefined,
+    phone: sanitizeText(data.phone, 30) || undefined,
+    email: sanitizeText(data.email, 160).toLowerCase() || undefined,
+    address: sanitizeText(data.address, 220) || undefined,
+    complemento: sanitizeText(data.complemento, 140) || undefined,
+    barrio: sanitizeText(data.barrio, 120) || undefined,
+    ciudad: sanitizeText(data.ciudad, 100) || undefined,
+    departamento: sanitizeText(data.departamento, 100) || undefined,
+    nit: sanitizeText(data.nit, 40) || undefined,
+  };
 }
 
 export function validateClientInput(
@@ -222,13 +250,14 @@ export function validateSaleInput(
 
   const notes = sanitizeText(input.notes, 1000);
   const clientName = sanitizeText(input.clientName, 160);
+  const clientSnapshot = sanitizeClientSnapshot(input.clientSnapshot);
 
   return {
     ok: true,
     data: {
       clientId,
       clientName: clientName || undefined,
-      clientSnapshot: input.clientSnapshot,
+      clientSnapshot,
       items: sanitizedItems,
       subtotal,
       discount,

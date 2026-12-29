@@ -18,6 +18,7 @@ import {
   createUserWithEmailAndPassword,
   updateProfile,
   signOut,
+  type User as FirebaseUser,
 } from 'firebase/auth';
 import { APP_CONFIG, USER_ROLES } from '@/config/app.config';
 import { useStore } from '@/hooks/useStore';
@@ -100,6 +101,7 @@ export default function UsersPage() {
 
     setSubmitting(true);
     let secondaryApp: FirebaseApp | null = null;
+    let createdAuthUser: FirebaseUser | null = null;
 
     try {
       if (editingUser) {
@@ -123,20 +125,24 @@ export default function UsersPage() {
           formData.email.trim().toLowerCase(),
           formData.password
         );
-        const newUser = userCredential.user;
-        await updateProfile(newUser, { displayName: trimmedName });
+        createdAuthUser = userCredential.user;
+        await updateProfile(createdAuthUser, { displayName: trimmedName });
 
-        await userService.create(newUser.uid, {
+        await userService.create(createdAuthUser.uid, {
           name: trimmedName,
           email: formData.email.trim().toLowerCase(),
           role: formData.role,
           createdAt: new Date().toISOString(),
         });
 
+        createdAuthUser = null;
         await signOut(secondaryAuth);
       }
       setIsModalOpen(false);
     } catch (err: unknown) {
+      if (createdAuthUser) {
+        await createdAuthUser.delete().catch(() => {});
+      }
       setFormError(
         getFriendlyFirebaseError(err, 'No se pudo procesar el usuario. Intenta nuevamente.')
       );

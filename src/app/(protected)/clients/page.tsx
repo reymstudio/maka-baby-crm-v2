@@ -58,7 +58,7 @@ export default function ClientsPage() {
   };
 
   const formatPhone = (value: string) => {
-    const digits = value.replace(/\D/g, '').slice(0, 12);
+    const digits = value.replace(/\D/g, '').slice(0, 15);
     if (digits.length === 0) return '';
     if (digits.length <= 3) return digits;
     if (digits.length <= 10) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`;

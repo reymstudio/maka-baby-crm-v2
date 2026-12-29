@@ -37,7 +37,7 @@ const ACTIVITY_STYLES = {
 const BAR_COLORS = ['bg-[#8B4E47]', 'bg-[#5c6d63]', 'bg-[#8c786a]', 'bg-[#7a8c82]'];
 
 export default function DashboardPage() {
-  const { sales, clients, clientMap, loading } = useStore();
+  const { sales, clients, clientMap, loading, isSalesTruncated } = useStore();
   const [showYearlyDetail, setShowYearlyDetail] = useState(false);
 
   const metrics = useMemo(
@@ -85,6 +85,17 @@ export default function DashboardPage() {
           <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
           <p className="text-muted mt-1">Resumen general de su negocio hoy.</p>
         </header>
+
+        {isSalesTruncated && (
+          <div
+            role="status"
+            className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-2xl text-sm"
+          >
+            Mostrando métricas calculadas sobre las <strong>{sales.length}</strong> ventas más
+            recientes. Si superaste este límite anual, consulta el histórico completo antes de
+            cerrar reportes contables.
+          </div>
+        )}
 
         <div className="relative overflow-hidden rounded-2xl lg:rounded-3xl bg-gradient-to-br from-[#e4eadf] to-[#d2dbce] p-6 lg:p-7 xl:p-10 flex flex-col md:flex-row items-center gap-6 lg:gap-8 justify-between shadow-sm">
           <div className="flex-1 max-w-2xl z-10 relative">
@@ -138,9 +149,9 @@ export default function DashboardPage() {
                       <div className={cn('p-2.5 lg:p-3 rounded-2xl shrink-0', stat.color)}>
                         <Icon className="w-5 h-5 lg:w-6 lg:h-6" />
                       </div>
-                      <h2 className="text-[11px] font-sans font-bold text-muted uppercase tracking-wider leading-tight truncate">
+                      <span className="text-[11px] font-sans font-bold text-muted uppercase tracking-wider leading-tight truncate">
                         {stat.label}
-                      </h2>
+                      </span>
                     </div>
                     {stat.onClick && <ChevronRight className="w-5 h-5 text-muted shrink-0" />}
                   </div>

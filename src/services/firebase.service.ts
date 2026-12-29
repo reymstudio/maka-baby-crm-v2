@@ -13,7 +13,7 @@ import {
   limit,
   runTransaction,
 } from 'firebase/firestore';
-import { APP_CONFIG, SALE_STATUS, USER_ROLES } from '@/config/app.config';
+import { APP_CONFIG, SALE_STATUS } from '@/config/app.config';
 import type {
   Client,
   ClientSnapshot,
@@ -24,12 +24,14 @@ import type {
 } from '@/types';
 import {
   isValidSaleStatus,
+  isValidUserRole,
   normalizeUserRole,
   validateClientInput,
   validateCompanyProfile,
   validateSaleInput,
   type ValidatedSaleInput,
 } from '@/lib/validation';
+import { coerceNonStringDate } from '@/lib/utils';
 
 // ==================== NORMALIZADORES PUROS ====================
 
@@ -40,47 +42,15 @@ import {
 export function normalizeFirestoreDate(dateVal: unknown): string {
   if (!dateVal) return '';
 
-  try {
-    if (dateVal instanceof Date) {
-      return Number.isNaN(dateVal.getTime()) ? '' : dateVal.toISOString();
-    }
-
-    if (typeof dateVal === 'string') {
-      const trimmed = dateVal.trim();
-      if (!trimmed) return '';
-      const parsed = new Date(trimmed);
-      return Number.isNaN(parsed.getTime()) ? '' : trimmed;
-    }
-
-    if (typeof dateVal === 'number') {
-      const parsed = new Date(dateVal);
-      return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
-    }
-
-    if (typeof dateVal === 'object' && dateVal !== null) {
-      if (
-        'toDate' in dateVal &&
-        typeof (dateVal as { toDate: unknown }).toDate === 'function'
-      ) {
-        const converted = (dateVal as { toDate: () => Date }).toDate();
-        return converted instanceof Date && !Number.isNaN(converted.getTime())
-          ? converted.toISOString()
-          : '';
-      }
-      if (
-        'seconds' in dateVal &&
-        typeof (dateVal as { seconds: unknown }).seconds === 'number'
-      ) {
-        const seconds = (dateVal as { seconds: number }).seconds;
-        const parsed = new Date(seconds * 1000);
-        return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
-      }
-    }
-
-    return '';
-  } catch {
-    return '';
+  if (typeof dateVal === 'string') {
+    const trimmed = dateVal.trim();
+    if (!trimmed) return '';
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? '' : trimmed;
   }
+
+  const parsed = coerceNonStringDate(dateVal);
+  return parsed ? parsed.toISOString() : '';
 }
 
 export function normalizeClient(id: string, raw: Record<string, unknown> | undefined): Client {
@@ -290,9 +260,10 @@ export const clientService = {
   update: async (id: string, data: Partial<Client>) => {
     const db = await getDb();
     const existingSnap = await getDoc(doc(db, 'clients', id));
-    const current = existingSnap.exists()
-      ? normalizeClient(id, existingSnap.data())
-      : ({ name: '', phone: '', createdAt: new Date().toISOString() } as Omit<Client, 'id'>);
+    if (!existingSnap.exists()) {
+      throw new Error('El cliente que intentas actualizar ya no existe.');
+    }
+    const current = normalizeClient(id, existingSnap.data());
 
     const validated = validateClientInput({
       ...current,
@@ -366,10 +337,13 @@ export const saleService = {
 
     const saleNumber = await runTransaction(db, async (transaction) => {
       const counterSnap = await transaction.get(counterRef);
-      const currentSeq =
-        counterSnap.exists() && typeof counterSnap.data()?.lastSeq === 'number'
-          ? (counterSnap.data()?.lastSeq as number)
-          : null;
+      const rawCounterSeq = counterSnap.exists() ? counterSnap.data()?.lastSeq : null;
+      if (counterSnap.exists() && (typeof rawCounterSeq !== 'number' || !Number.isInteger(rawCounterSeq))) {
+        throw new Error(
+          `El contador de folios del año ${year} tiene un formato inválido. Contacta al administrador.`
+        );
+      }
+      const currentSeq = typeof rawCounterSeq === 'number' ? rawCounterSeq : null;
 
       const { nextSeq, saleNumber: nextSaleNumber } = computeNextSaleSequence(
         currentSeq,
@@ -377,7 +351,7 @@ export const saleService = {
         year
       );
 
-      if (counterSnap.exists() && currentSeq !== null && nextSeq === currentSeq + 1) {
+      if (counterSnap.exists() && currentSeq !== null) {
         transaction.update(counterRef, {
           lastSeq: nextSeq,
           updatedAt: now.toISOString(),
@@ -412,9 +386,28 @@ export const saleService = {
       throw new Error('La venta que intentas actualizar ya no existe.');
     }
     const current = normalizeSale(id, currentSnap.data());
+    const clientChanged =
+      typeof data.clientId === 'string' &&
+      data.clientId.trim() !== '' &&
+      data.clientId.trim() !== current.clientId;
+
+    let nextClientSnapshot = data.clientSnapshot ?? current.clientSnapshot;
+    let nextClientName = data.clientName ?? current.clientName;
+
+    if (clientChanged && !data.clientSnapshot) {
+      const targetClientSnap = await getDoc(doc(db, 'clients', data.clientId!.trim()));
+      const targetClient = targetClientSnap.exists()
+        ? normalizeClient(targetClientSnap.id, targetClientSnap.data())
+        : undefined;
+      nextClientSnapshot = buildClientSnapshot(targetClient, data.clientName || current.clientName);
+      nextClientName = targetClient?.name || data.clientName || 'Cliente';
+    }
+
     const merged = {
       ...current,
       ...data,
+      clientName: nextClientName,
+      clientSnapshot: nextClientSnapshot,
     };
 
     const validated = validateSaleInput(merged);
@@ -447,13 +440,15 @@ export const userService = {
   },
 
   create: async (uid: string, data: Omit<User, 'id' | 'uid'>) => {
+    if (!isValidUserRole(data.role)) {
+      throw new Error('El rol de usuario especificado no es válido.');
+    }
     const db = await getDb();
-    const role = normalizeUserRole(data.role);
     await setDoc(doc(db, 'users', uid), {
       uid,
       name: data.name.trim(),
       email: data.email.trim().toLowerCase(),
-      role: role === USER_ROLES.VISITA && data.role !== USER_ROLES.VISITA ? USER_ROLES.VENDEDOR : role,
+      role: data.role,
       disabled: false,
       createdAt: data.createdAt || new Date().toISOString(),
     });
