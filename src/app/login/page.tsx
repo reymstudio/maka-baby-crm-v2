@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
@@ -72,7 +72,7 @@ export default function LoginPage() {
       <main
         role="status"
         aria-live="polite"
-        className="min-h-screen flex items-center justify-center bg-background"
+        className="min-h-dvh flex items-center justify-center bg-background"
       >
         <div className="animate-pulse flex flex-col items-center gap-4">
           <div className="w-12 h-12 bg-terracota rounded-full opacity-25" />
@@ -87,9 +87,9 @@ export default function LoginPage() {
   return (
     <main
       id="main-content"
-      className="min-h-screen py-4 sm:py-6 px-4 flex items-center justify-center bg-background"
+      className="min-h-dvh py-4 sm:py-6 px-4 flex items-center justify-center bg-background"
     >
-      <div className="w-full max-w-md bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-glass border border-[#c6ccc8] text-center my-auto">
+      <div className="w-full max-w-md bg-white rounded-2xl sm:rounded-3xl p-6 sm:p-8 shadow-glass border border-border-card text-center my-auto">
         <Image
           src="/logo.png"
           className="w-20 sm:w-24 h-auto mx-auto mb-3 sm:mb-4"
@@ -132,7 +132,7 @@ export default function LoginPage() {
               type="email"
               autoComplete="email"
               aria-invalid={Boolean(displayedError)}
-              className="form-control py-2.5 text-sm"
+              className="form-control py-2.5"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -162,7 +162,7 @@ export default function LoginPage() {
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="current-password"
                 aria-invalid={Boolean(displayedError)}
-                className="form-control py-2.5 text-sm pr-12"
+                className="form-control py-2.5 pr-12"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
@@ -179,7 +179,11 @@ export default function LoginPage() {
                   onClick={() => setShowPassword((prev) => !prev)}
                   className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-muted hover:text-terracota rounded-lg transition-colors"
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showPassword ? (
+                    <EyeOff size={18} aria-hidden="true" />
+                  ) : (
+                    <Eye size={18} aria-hidden="true" />
+                  )}
                 </button>
               )}
             </div>
@@ -190,6 +194,7 @@ export default function LoginPage() {
             className="btn btn-primary w-full justify-center mt-4 sm:mt-5 h-11 sm:h-12 text-sm sm:text-base"
             disabled={submitting}
           >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {submitting ? 'Entrando...' : 'Entrar'}
           </button>
         </form>

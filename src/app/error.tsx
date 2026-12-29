@@ -15,13 +15,13 @@ export default function ErrorPage({
   }, [error]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-6">
+    <div className="min-h-dvh flex items-center justify-center bg-background p-6">
       <div
         role="alert"
         className="glass-card max-w-md w-full p-8 text-center space-y-4"
       >
         <div className="w-12 h-12 rounded-2xl bg-red-50 text-danger flex items-center justify-center mx-auto">
-          <AlertTriangle className="w-6 h-6" />
+          <AlertTriangle className="w-6 h-6" aria-hidden="true" />
         </div>
         <h2 className="text-2xl font-bold text-main">Algo salió mal</h2>
         <p className="text-sm text-muted leading-relaxed">
@@ -33,7 +33,7 @@ export default function ErrorPage({
           onClick={() => unstable_retry()}
           className="btn btn-primary mx-auto justify-center"
         >
-          <RefreshCw className="w-4 h-4" />
+          <RefreshCw className="w-4 h-4" aria-hidden="true" />
           Reintentar
         </button>
       </div>

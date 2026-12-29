@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus,
   Search,
@@ -13,6 +14,7 @@ import {
   CircleDollarSign,
   ChevronDown,
   Ban,
+  Loader2,
   X,
 } from 'lucide-react';
 import { SALE_STATUS, USER_ROLES } from '@/config/app.config';
@@ -26,11 +28,12 @@ import {
   getBogotaTodayYMD,
   getMonthKey,
 } from '@/lib/utils';
-import { isValidLocalDateString } from '@/lib/validation';
+import { isValidLocalDateString, isValidSaleStatus } from '@/lib/validation';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import type { Client, Sale, SaleStatus } from '@/types';
 import { SaleForm } from '@/components/sales/SaleForm';
 import { Modal } from '@/components/ui/Modal';
+import { useToast } from '@/components/ui/Toast';
 
 const PrintView = dynamic(
   () => import('@/components/sales/PrintView').then((mod) => mod.PrintView),
@@ -47,7 +50,16 @@ function getStatusBadgeClasses(status: SaleStatus): string {
   return 'bg-red-50 text-danger border border-red-200';
 }
 
-export default function SalesPage() {
+type StatusFilter = 'Todas' | SaleStatus;
+
+const STATUS_FILTER_OPTIONS: ReadonlyArray<{ value: StatusFilter; label: string }> = [
+  { value: 'Todas', label: 'Todas' },
+  { value: SALE_STATUS.PENDIENTE, label: 'Pendiente' },
+  { value: SALE_STATUS.PAGADO, label: 'Pagado' },
+  { value: SALE_STATUS.CANCELADO, label: 'Cancelado' },
+];
+
+function SalesPageContent() {
   const {
     sales,
     clients,
@@ -59,6 +71,25 @@ export default function SalesPage() {
     deleteSale,
   } = useStore();
   const { user } = useAuth();
+  const { showToast } = useToast();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const rawStatusParam = searchParams.get('status');
+  const statusFilter: StatusFilter = isValidSaleStatus(rawStatusParam)
+    ? rawStatusParam
+    : 'Todas';
+
+  const setStatusFilter = (next: StatusFilter) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === 'Todas') {
+      params.delete('status');
+    } else {
+      params.set('status', next);
+    }
+    const qs = params.toString();
+    router.replace(qs ? `/sales?${qs}` : '/sales', { scroll: false });
+  };
 
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearch = useDeferredValue(searchTerm);
@@ -87,6 +118,7 @@ export default function SalesPage() {
 
   const currentMonthKey = useMemo(() => getMonthKey(new Date()), []);
   const hasSearch = deferredSearch.trim().length > 0;
+  const hasActiveFilter = hasSearch || statusFilter !== 'Todas';
 
   const isAdmin =
     user?.role === USER_ROLES.ADMIN || user?.role === USER_ROLES.SUPER_ADMIN;
@@ -140,15 +172,32 @@ export default function SalesPage() {
     [sales, clientMap]
   );
 
+  const statusCounts = useMemo(() => {
+    const counts: Record<StatusFilter, number> = {
+      Todas: normalizedSales.length,
+      [SALE_STATUS.PENDIENTE]: 0,
+      [SALE_STATUS.PAGADO]: 0,
+      [SALE_STATUS.CANCELADO]: 0,
+    };
+    for (const s of normalizedSales) {
+      counts[s.status] += 1;
+    }
+    return counts;
+  }, [normalizedSales]);
+
   const filteredSales = useMemo(() => {
     const term = deferredSearch.trim().toLowerCase();
-    if (!term) return normalizedSales;
-    return normalizedSales.filter(
-      (s) =>
+    return normalizedSales.filter((s) => {
+      if (statusFilter !== 'Todas' && s.status !== statusFilter) {
+        return false;
+      }
+      if (!term) return true;
+      return (
         (s.saleNumber || '').toLowerCase().includes(term) ||
         (s.clientName || '').toLowerCase().includes(term)
-    );
-  }, [normalizedSales, deferredSearch]);
+      );
+    });
+  }, [normalizedSales, deferredSearch, statusFilter]);
 
   const handleOpenModal = (sale?: Sale) => {
     if (sale && !canEditOrDelete) return;
@@ -190,6 +239,7 @@ export default function SalesPage() {
         status: SALE_STATUS.PAGADO,
         paymentDate,
       });
+      showToast(`Pago registrado para la venta #${saleForPayment.saleNumber}.`, 'success');
       setIsPaymentModalOpen(false);
       setSaleForPayment(null);
     } catch (err) {
@@ -209,18 +259,26 @@ export default function SalesPage() {
     try {
       if (type === 'delete') {
         await deleteSale(sale.id);
+        showToast(`Venta #${sale.saleNumber} eliminada.`, 'success');
       } else if (type === 'unpay' || type === 'restore') {
         await updateSale(sale.id, {
           paid: false,
           status: SALE_STATUS.PENDIENTE,
           paymentDate: null,
         });
+        showToast(
+          type === 'restore'
+            ? `Venta #${sale.saleNumber} restaurada a Pendiente.`
+            : `Venta #${sale.saleNumber} marcada como Pendiente.`,
+          'success'
+        );
       } else if (type === 'cancel') {
         await updateSale(sale.id, {
           paid: false,
           status: SALE_STATUS.CANCELADO,
           paymentDate: null,
         });
+        showToast(`Venta #${sale.saleNumber} anulada.`, 'info');
       }
       setConfirmAction(null);
     } catch (err) {
@@ -284,7 +342,7 @@ export default function SalesPage() {
               onClick={() => handleOpenModal()}
               className="btn btn-primary h-11 self-start md:self-auto"
             >
-              <Plus className="w-5 h-5" />
+              <Plus className="w-5 h-5" aria-hidden="true" />
               Nueva Venta
             </button>
           )}
@@ -299,28 +357,64 @@ export default function SalesPage() {
           </div>
         )}
 
-        <div className="flex items-center gap-3 bg-white p-2 rounded-2xl border border-[#c6ccc8] shadow-sm focus-within:ring-2 focus-within:ring-terracota">
-          <div className="ml-3 text-muted">
-            <Search className="w-5 h-5" />
+        <div className="space-y-3">
+          <div className="flex items-center gap-3 bg-white p-2 rounded-2xl border border-border shadow-sm focus-within:ring-2 focus-within:ring-terracota">
+            <div className="ml-3 text-muted">
+              <Search className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <input
+              type="text"
+              aria-label="Buscar ventas por número o cliente"
+              placeholder="Buscar por número de venta o cliente..."
+              className="flex-1 bg-transparent border-none p-2 text-main text-base sm:text-sm rounded-lg"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                aria-label="Limpiar búsqueda"
+                onClick={() => setSearchTerm('')}
+                className="btn-icon mr-1"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
-          <input
-            type="text"
-            aria-label="Buscar ventas por número o cliente"
-            placeholder="Buscar por número de venta o cliente..."
-            className="flex-1 bg-transparent border-none p-2 text-main text-sm rounded-lg"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-          />
-          {searchTerm && (
-            <button
-              type="button"
-              aria-label="Limpiar búsqueda"
-              onClick={() => setSearchTerm('')}
-              className="btn-icon mr-1"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
+
+          <div
+            role="group"
+            aria-label="Filtrar ventas por estado"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {STATUS_FILTER_OPTIONS.map((option) => {
+              const isSelected = statusFilter === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setStatusFilter(option.value)}
+                  className={cn(
+                    'inline-flex items-center gap-2 px-3.5 min-h-11 rounded-xl text-xs sm:text-sm font-semibold border transition-colors',
+                    isSelected
+                      ? 'bg-primary text-white border-primary shadow-sm'
+                      : 'bg-white text-main border-border hover:border-primary hover:text-primary'
+                  )}
+                >
+                  <span>{option.label}</span>
+                  <span
+                    className={cn(
+                      'px-1.5 py-0.5 rounded-full text-xs tabular-nums',
+                      isSelected ? 'bg-white/20 text-white' : 'bg-sidebar text-muted'
+                    )}
+                  >
+                    {statusCounts[option.value]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {loading ? (
@@ -337,11 +431,14 @@ export default function SalesPage() {
             <div className="hidden md:block space-y-6">
               {sortedMonths.map((monthKey) => {
                 const isCurrent = monthKey === currentMonthKey;
-                const isExpanded = hasSearch ? true : (expandedMonths[monthKey] ?? isCurrent);
+                const isExpanded = hasActiveFilter ? true : (expandedMonths[monthKey] ?? isCurrent);
                 const monthSales = groupedSalesByMonth[monthKey] ?? [];
                 const monthLabel = formatMonthKeyLabel(monthKey);
                 const monthTotal = monthSales
                   .filter((s) => s.status !== SALE_STATUS.CANCELADO)
+                  .reduce((sum, s) => sum + (s.grandTotal || 0), 0);
+                const monthPendingTotal = monthSales
+                  .filter((s) => s.status === SALE_STATUS.PENDIENTE)
                   .reduce((sum, s) => sum + (s.grandTotal || 0), 0);
 
                 return (
@@ -350,26 +447,32 @@ export default function SalesPage() {
                       type="button"
                       aria-expanded={isExpanded}
                       onClick={() => toggleMonth(monthKey)}
-                      className="w-full flex items-center justify-between p-5 bg-sidebar/40 hover:bg-sidebar/80 transition-colors border-b border-[#c6ccc8] text-left"
+                      className="w-full flex items-center justify-between p-5 bg-sidebar/40 hover:bg-sidebar/80 transition-colors border-b border-border-card text-left"
                     >
-                      <div className="flex items-center gap-4">
+                      <div className="flex items-center flex-wrap gap-3">
                         <h2 className="text-lg font-bold text-terracota tracking-tight">
                           {monthLabel}
                         </h2>
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white border border-[#c6ccc8] text-muted">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white border border-border-card text-muted tabular-nums">
                           {monthSales.length} {monthSales.length === 1 ? 'venta' : 'ventas'}
                         </span>
+                        {monthPendingTotal > 0 && (
+                          <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-50 border border-red-200 text-danger tabular-nums">
+                            {formatCurrency(monthPendingTotal)} por cobrar
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-6">
                         <div className="text-right">
-                          <span className="text-[11px] font-bold text-muted uppercase tracking-wider block">
+                          <span className="text-xs font-bold text-muted uppercase tracking-wider block">
                             Total Mes
                           </span>
-                          <span className="text-base font-bold text-terracota">
+                          <span className="text-base font-bold text-terracota tabular-nums">
                             {formatCurrency(monthTotal)}
                           </span>
                         </div>
                         <ChevronDown
+                          aria-hidden="true"
                           className={cn(
                             'w-5 h-5 text-terracota transition-transform duration-200',
                             isExpanded ? 'rotate-180' : 'rotate-0'
@@ -453,7 +556,7 @@ export default function SalesPage() {
                                       {sale.status}
                                     </span>
                                   </td>
-                                  <td className="p-3.5 lg:p-4 font-bold text-terracota whitespace-nowrap text-sm lg:text-base">
+                                  <td className="p-3.5 lg:p-4 font-bold text-terracota whitespace-nowrap text-sm lg:text-base tabular-nums">
                                     {formatCurrency(sale.grandTotal)}
                                   </td>
                                   <td className="p-3.5 lg:p-4 text-right whitespace-nowrap">
@@ -546,20 +649,34 @@ export default function SalesPage() {
               })}
               {filteredSales.length === 0 && (
                 <div className="glass-card p-12 text-center text-muted space-y-3">
-                  <CircleDollarSign className="w-12 h-12 mx-auto opacity-30" />
+                  <CircleDollarSign className="w-12 h-12 mx-auto opacity-30" aria-hidden="true" />
                   <p>
-                    {searchTerm
-                      ? `No se encontraron ventas para "${searchTerm}".`
+                    {hasActiveFilter
+                      ? 'No se encontraron ventas con los filtros actuales.'
                       : 'No hay registros de ventas.'}
                   </p>
-                  {searchTerm && (
+                  {hasActiveFilter ? (
                     <button
                       type="button"
-                      onClick={() => setSearchTerm('')}
+                      onClick={() => {
+                        setSearchTerm('');
+                        setStatusFilter('Todas');
+                      }}
                       className="btn btn-ghost mx-auto text-xs"
                     >
-                      Limpiar filtro
+                      Limpiar filtros
                     </button>
+                  ) : (
+                    canCreate && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenModal()}
+                        className="btn btn-primary mx-auto text-xs"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        Registrar primera venta
+                      </button>
+                    )
                   )}
                 </div>
               )}
@@ -568,7 +685,7 @@ export default function SalesPage() {
             <div className="md:hidden space-y-6">
               {sortedMonths.map((monthKey) => {
                 const isCurrent = monthKey === currentMonthKey;
-                const isExpanded = hasSearch ? true : (expandedMonths[monthKey] ?? isCurrent);
+                const isExpanded = hasActiveFilter ? true : (expandedMonths[monthKey] ?? isCurrent);
                 const monthSales = groupedSalesByMonth[monthKey] ?? [];
                 const monthLabel = formatMonthKeyLabel(monthKey);
 
@@ -580,19 +697,20 @@ export default function SalesPage() {
                       onClick={() => toggleMonth(monthKey)}
                       className="w-full min-h-11 flex items-center gap-3 px-2 cursor-pointer"
                     >
-                      <div className="h-px flex-1 bg-[#c6ccc8]" />
+                      <div className="h-px flex-1 bg-border-card" />
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-muted uppercase tracking-widest">
                           {monthLabel}
                         </span>
                         <ChevronDown
+                          aria-hidden="true"
                           className={cn(
                             'w-4 h-4 transition-transform duration-200 text-terracota',
                             isExpanded ? 'rotate-180' : 'rotate-0'
                           )}
                         />
                       </div>
-                      <div className="h-px flex-1 bg-[#c6ccc8]" />
+                      <div className="h-px flex-1 bg-border-card" />
                     </button>
 
                     {isExpanded && (
@@ -615,7 +733,7 @@ export default function SalesPage() {
                                 </div>
                                 <span
                                   className={cn(
-                                    'px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider shrink-0',
+                                    'px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider shrink-0',
                                     getStatusBadgeClasses(sale.status)
                                   )}
                                 >
@@ -625,7 +743,7 @@ export default function SalesPage() {
 
                               <div className="flex items-center justify-between p-4 bg-sidebar/50 rounded-2xl">
                                 <div className="text-sm font-medium text-muted">Total Venta</div>
-                                <div className="text-xl font-black text-terracota">
+                                <div className="text-xl font-black text-terracota tabular-nums">
                                   {formatCurrency(sale.grandTotal)}
                                 </div>
                               </div>
@@ -636,18 +754,18 @@ export default function SalesPage() {
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => setPrintData({ sale, type: 'invoice' })}
-                                    className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-[#c6ccc8] rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                    className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-border rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                   >
-                                    <Printer className="w-4 h-4" />
+                                    <Printer className="w-4 h-4" aria-hidden="true" />
                                     Factura
                                   </button>
                                   <button
                                     type="button"
                                     disabled={isBusy}
                                     onClick={() => setPrintData({ sale, type: 'label' })}
-                                    className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-[#c6ccc8] rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                    className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-border rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                   >
-                                    <Tag className="w-4 h-4" />
+                                    <Tag className="w-4 h-4" aria-hidden="true" />
                                     Etiqueta
                                   </button>
                                 </div>
@@ -658,9 +776,9 @@ export default function SalesPage() {
                                       type="button"
                                       disabled={isBusy}
                                       onClick={() => handleTogglePayment(sale)}
-                                      className="w-full flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-[#c6ccc8] rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                      className="w-full flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-border rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                     >
-                                      <RefreshCcw className="w-4 h-4" />
+                                      <RefreshCcw className="w-4 h-4" aria-hidden="true" />
                                       {sale.status === SALE_STATUS.CANCELADO
                                         ? 'Restaurar a Pendiente'
                                         : 'Cambiar Estado de Pago'}
@@ -670,9 +788,9 @@ export default function SalesPage() {
                                         type="button"
                                         disabled={isBusy}
                                         onClick={() => handleOpenModal(sale)}
-                                        className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-[#c6ccc8] rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                        className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white border border-border rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                       >
-                                        <Edit2 className="w-4 h-4" />
+                                        <Edit2 className="w-4 h-4" aria-hidden="true" />
                                         Editar
                                       </button>
                                       {sale.status !== SALE_STATUS.CANCELADO && (
@@ -682,9 +800,9 @@ export default function SalesPage() {
                                           onClick={() =>
                                             setConfirmAction({ type: 'cancel', sale })
                                           }
-                                          className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white text-muted border border-[#c6ccc8] rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
+                                          className="flex items-center justify-center gap-2 px-4 min-h-11 bg-white text-muted border border-border rounded-xl text-sm font-bold shadow-sm active:scale-95 transition-all"
                                         >
-                                          <Ban className="w-4 h-4" />
+                                          <Ban className="w-4 h-4" aria-hidden="true" />
                                           Anular
                                         </button>
                                       )}
@@ -699,7 +817,7 @@ export default function SalesPage() {
                                           sale.status !== SALE_STATUS.CANCELADO && 'col-span-2'
                                         )}
                                       >
-                                        <Trash2 className="w-4 h-4" />
+                                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                                         Borrar
                                       </button>
                                     </div>
@@ -716,20 +834,34 @@ export default function SalesPage() {
               })}
               {filteredSales.length === 0 && (
                 <div className="glass-card p-12 text-center text-muted space-y-3">
-                  <CircleDollarSign className="w-12 h-12 mx-auto opacity-30" />
+                  <CircleDollarSign className="w-12 h-12 mx-auto opacity-30" aria-hidden="true" />
                   <p>
-                    {searchTerm
-                      ? `No se encontraron ventas para "${searchTerm}".`
+                    {hasActiveFilter
+                      ? 'No se encontraron ventas con los filtros actuales.'
                       : 'No hay registros de ventas.'}
                   </p>
-                  {searchTerm && (
+                  {hasActiveFilter ? (
                     <button
                       type="button"
-                      onClick={() => setSearchTerm('')}
+                      onClick={() => {
+                        setSearchTerm('');
+                        setStatusFilter('Todas');
+                      }}
                       className="btn btn-ghost mx-auto text-xs"
                     >
-                      Limpiar filtro
+                      Limpiar filtros
                     </button>
+                  ) : (
+                    canCreate && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenModal()}
+                        className="btn btn-primary mx-auto text-xs"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        Registrar primera venta
+                      </button>
+                    )
                   )}
                 </div>
               )}
@@ -747,8 +879,10 @@ export default function SalesPage() {
           onSubmit={async (data) => {
             if (editingSale) {
               await updateSale(editingSale.id, data);
+              showToast(`Venta #${editingSale.saleNumber} actualizada.`, 'success');
             } else {
-              await addSale(data);
+              const created = await addSale(data);
+              showToast(`Venta #${created.saleNumber} registrada.`, 'success');
             }
             setIsModalOpen(false);
           }}
@@ -800,6 +934,7 @@ export default function SalesPage() {
               onClick={handleConfirmPayment}
               className="btn btn-primary h-11"
             >
+              {isUpdatingPayment && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {isUpdatingPayment ? 'Guardando...' : 'Confirmar'}
             </button>
           </div>
@@ -848,6 +983,7 @@ export default function SalesPage() {
                   : 'btn-primary'
               )}
             >
+              {pendingSaleId && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {pendingSaleId ? 'Procesando...' : 'Confirmar'}
             </button>
           </div>
@@ -864,5 +1000,20 @@ export default function SalesPage() {
         />
       )}
     </>
+  );
+}
+
+export default function SalesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div role="status" aria-live="polite" className="space-y-4">
+          <div className="h-12 w-48 bg-sidebar rounded-xl animate-pulse" />
+          <div className="glass-card p-6 h-40 animate-pulse bg-white" />
+        </div>
+      }
+    >
+      <SalesPageContent />
+    </Suspense>
   );
 }

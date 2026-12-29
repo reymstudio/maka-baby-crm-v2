@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Plus,
+  Search,
   Trash2,
   Shield,
   Edit2,
@@ -11,6 +12,7 @@ import {
   Crown,
   Eye,
   EyeOff,
+  Loader2,
 } from 'lucide-react';
 import { initializeApp, getApps, deleteApp, type FirebaseApp } from 'firebase/app';
 import {
@@ -29,25 +31,58 @@ import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import { cn } from '@/lib/utils';
 import type { User, UserRole } from '@/types';
 import { Modal } from '@/components/ui/Modal';
+import { UnsavedChangesBar } from '@/components/ui/UnsavedChangesBar';
+import { useToast } from '@/components/ui/Toast';
+
+const EMPTY_USER_FORM = {
+  name: '',
+  email: '',
+  password: '',
+  role: USER_ROLES.VENDEDOR as UserRole,
+};
 
 export default function UsersPage() {
   const { users, loading: storeLoading } = useStore();
   const { user: currentUser } = useAuth();
+  const { showToast } = useToast();
 
+  const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [userToRevoke, setUserToRevoke] = useState<User | null>(null);
   const [pendingUserId, setPendingUserId] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    email: '',
-    password: '',
-    role: USER_ROLES.VENDEDOR as UserRole,
-  });
+  const [formData, setFormData] = useState(EMPTY_USER_FORM);
+  const [initialFormData, setInitialFormData] = useState(EMPTY_USER_FORM);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [pageError, setPageError] = useState('');
+
+  const filteredUsers = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    if (!term) return users;
+    return users.filter(
+      (u) =>
+        (u.name || '').toLowerCase().includes(term) ||
+        (u.email || '').toLowerCase().includes(term) ||
+        (u.role || '').toLowerCase().includes(term)
+    );
+  }, [users, searchTerm]);
+
+  const isFormDirty = useMemo(
+    () => JSON.stringify(formData) !== JSON.stringify(initialFormData),
+    [formData, initialFormData]
+  );
+
+  const requestCloseUserModal = () => {
+    if (submitting) return;
+    if (isFormDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setIsModalOpen(false);
+  };
 
   if (currentUser?.role !== USER_ROLES.SUPER_ADMIN) {
     return (
@@ -63,19 +98,23 @@ export default function UsersPage() {
 
   const handleOpenModal = (targetUser?: User) => {
     setFormError('');
+    setConfirmDiscard(false);
     setPageError('');
     setShowPassword(false);
     if (targetUser) {
-      setEditingUser(targetUser);
-      setFormData({
+      const next = {
         name: targetUser.name || '',
         email: targetUser.email || '',
         password: '',
         role: targetUser.role,
-      });
+      };
+      setEditingUser(targetUser);
+      setInitialFormData(next);
+      setFormData(next);
     } else {
       setEditingUser(null);
-      setFormData({ name: '', email: '', password: '', role: USER_ROLES.VENDEDOR });
+      setInitialFormData(EMPTY_USER_FORM);
+      setFormData(EMPTY_USER_FORM);
     }
     setIsModalOpen(true);
   };
@@ -109,6 +148,7 @@ export default function UsersPage() {
           name: trimmedName,
           role: formData.role,
         });
+        showToast(`Usuario "${trimmedName}" actualizado.`, 'success');
       } else {
         const primaryApp = getApps()[0];
         if (!primaryApp) {
@@ -137,6 +177,7 @@ export default function UsersPage() {
 
         createdAuthUser = null;
         await signOut(secondaryAuth);
+        showToast(`Usuario "${trimmedName}" creado correctamente.`, 'success');
       }
       setIsModalOpen(false);
     } catch (err: unknown) {
@@ -165,6 +206,7 @@ export default function UsersPage() {
     setPageError('');
     try {
       await userService.revoke(userToRevoke.uid);
+      showToast(`Acceso revocado para "${userToRevoke.name}".`, 'info');
       setUserToRevoke(null);
     } catch (err) {
       setPageError(
@@ -189,10 +231,34 @@ export default function UsersPage() {
             onClick={() => handleOpenModal()}
             className="btn btn-primary h-11 self-start md:self-auto"
           >
-            <Plus className="w-5 h-5" />
+            <Plus className="w-5 h-5" aria-hidden="true" />
             Nuevo Usuario
           </button>
         </header>
+
+        <div className="flex items-center gap-3 bg-white p-2 rounded-2xl border border-border shadow-sm focus-within:ring-2 focus-within:ring-terracota">
+          <div className="ml-3 text-muted">
+            <Search className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <input
+            type="text"
+            aria-label="Buscar usuarios"
+            placeholder="Buscar por nombre, correo o rol..."
+            className="flex-1 bg-transparent border-none p-2 text-main text-base sm:text-sm rounded-lg"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda"
+              onClick={() => setSearchTerm('')}
+              className="btn-icon mr-1"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
 
         {pageError && (
           <div
@@ -239,13 +305,13 @@ export default function UsersPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-subtle">
-                    {users.map((u) => {
+                    {filteredUsers.map((u) => {
                       const initial = (u.name?.trim() || '?').charAt(0).toUpperCase();
                       return (
                         <tr key={u.id} className="hover:bg-sidebar/30 transition-colors">
                           <td className="p-3.5 lg:p-4">
                             <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-full bg-sidebar border border-[#c6ccc8] flex items-center justify-center text-terracota font-bold text-xs shrink-0">
+                              <div className="w-9 h-9 rounded-full bg-sidebar border border-border-card flex items-center justify-center text-terracota font-bold text-xs shrink-0">
                                 {initial}
                               </div>
                               <span
@@ -311,19 +377,42 @@ export default function UsersPage() {
                         </tr>
                       );
                     })}
+                    {filteredUsers.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="p-12 text-center text-muted">
+                          <div className="space-y-3">
+                            <UserIcon className="w-12 h-12 mx-auto opacity-30" aria-hidden="true" />
+                            <p>
+                              {searchTerm
+                                ? `No se encontraron usuarios para "${searchTerm}".`
+                                : 'No hay usuarios activos.'}
+                            </p>
+                            {searchTerm && (
+                              <button
+                                type="button"
+                                onClick={() => setSearchTerm('')}
+                                className="btn btn-ghost mx-auto text-xs"
+                              >
+                                Limpiar búsqueda
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             </div>
 
             <div className="md:hidden space-y-4">
-              {users.map((u) => {
+              {filteredUsers.map((u) => {
                 const initial = (u.name?.trim() || '?').charAt(0).toUpperCase();
                 return (
                   <div key={u.id} className="glass-card p-5 space-y-4">
                     <div className="flex justify-between items-center gap-3">
                       <div className="flex items-center gap-3 min-w-0 flex-1">
-                        <div className="w-11 h-11 rounded-2xl bg-sidebar border border-[#c6ccc8] flex items-center justify-center text-terracota font-bold text-base shrink-0">
+                        <div className="w-11 h-11 rounded-2xl bg-sidebar border border-border-card flex items-center justify-center text-terracota font-bold text-base shrink-0">
                           {initial}
                         </div>
                         <div className="min-w-0">
@@ -383,6 +472,25 @@ export default function UsersPage() {
                   </div>
                 );
               })}
+              {filteredUsers.length === 0 && (
+                <div className="glass-card p-12 text-center text-muted space-y-3">
+                  <UserIcon className="w-12 h-12 mx-auto opacity-30" aria-hidden="true" />
+                  <p>
+                    {searchTerm
+                      ? `No se encontraron usuarios para "${searchTerm}".`
+                      : 'No hay usuarios activos.'}
+                  </p>
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="btn btn-ghost mx-auto text-xs"
+                    >
+                      Limpiar búsqueda
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -391,7 +499,7 @@ export default function UsersPage() {
       {isModalOpen && (
         <Modal
           labelledBy="user-modal-title"
-          onClose={() => !submitting && setIsModalOpen(false)}
+          onClose={requestCloseUserModal}
           overlayClassName="p-3 sm:p-4"
           className="rounded-2xl sm:rounded-3xl max-w-md p-5 sm:p-6 max-h-[88vh] flex flex-col"
         >
@@ -403,12 +511,19 @@ export default function UsersPage() {
               type="button"
               aria-label="Cerrar modal de usuario"
               disabled={submitting}
-              onClick={() => setIsModalOpen(false)}
+              onClick={requestCloseUserModal}
               className="btn-icon"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
+
+          {confirmDiscard && (
+            <UnsavedChangesBar
+              onKeepEditing={() => setConfirmDiscard(false)}
+              onDiscard={() => setIsModalOpen(false)}
+            />
+          )}
 
           {formError && (
             <div
@@ -511,7 +626,7 @@ export default function UsersPage() {
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => setIsModalOpen(false)}
+                onClick={requestCloseUserModal}
                 className="btn btn-ghost px-6 h-11"
               >
                 Cancelar
@@ -521,6 +636,7 @@ export default function UsersPage() {
                 className="btn btn-primary px-6 h-11"
                 disabled={submitting}
               >
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {submitting
                   ? 'Procesando...'
                   : editingUser
@@ -561,6 +677,7 @@ export default function UsersPage() {
               onClick={confirmRevokeUser}
               className="btn bg-danger text-white hover:opacity-90 h-11"
             >
+              {pendingUserId && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {pendingUserId ? 'Revocando...' : 'Revocar Acceso'}
             </button>
           </div>

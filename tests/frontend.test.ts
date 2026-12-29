@@ -129,12 +129,18 @@ test('Fase 2 Frontend — tokens de globals.css cumplen WCAG AA y clases base vi
     return match[1];
   };
 
-  // Texto normal ≥ 4.5:1, límites de controles ≥ 3:1
+  // Texto normal ≥ 4.5:1, límites de controles y gráficos ≥ 3:1
   assert.ok(contrastRatio(token('primary'), '#FFFFFF') >= 4.5, 'primary con texto blanco');
   assert.ok(contrastRatio(token('muted'), token('background')) >= 4.5, 'muted sobre fondo');
   assert.ok(contrastRatio(token('muted'), token('sidebar')) >= 4.5, 'muted sobre sidebar');
   assert.ok(contrastRatio(token('danger'), '#FEF2F2') >= 4.5, 'danger sobre bg-red-50');
   assert.ok(contrastRatio(token('border'), '#FFFFFF') >= 3, 'borde de controles');
+  for (const chartToken of ['chart-1', 'chart-2', 'chart-3', 'chart-4', 'chart-avg']) {
+    assert.ok(
+      contrastRatio(token(chartToken), token('sidebar')) >= 3,
+      `${chartToken} sobre track sidebar >= 3:1`
+    );
+  }
 
   const componentsLayer = css.slice(css.indexOf('@layer components'));
   for (const cls of ['.glass-card', '.btn', '.btn-primary', '.btn-ghost', '.btn-icon', '.form-control']) {
@@ -143,4 +149,6 @@ test('Fase 2 Frontend — tokens de globals.css cumplen WCAG AA y clases base vi
   assert.match(css, /color-scheme:\s*light/);
   assert.match(css, /prefers-reduced-motion:\s*reduce/);
   assert.match(css, /:focus-visible/);
+  assert.match(css, /cursor:\s*pointer/);
+  assert.match(css, /text-base\s+sm:text-sm/);
 });

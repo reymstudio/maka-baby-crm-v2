@@ -11,6 +11,7 @@ import {
   User,
   Phone,
   Mail,
+  Loader2,
   X,
 } from 'lucide-react';
 import { USER_ROLES } from '@/config/app.config';
@@ -19,6 +20,8 @@ import { useAuth } from '@/context/AuthContext';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
 import type { Client } from '@/types';
 import { Modal } from '@/components/ui/Modal';
+import { UnsavedChangesBar } from '@/components/ui/UnsavedChangesBar';
+import { useToast } from '@/components/ui/Toast';
 
 const EMPTY_CLIENT_FORM = {
   commercialName: '',
@@ -36,6 +39,7 @@ const EMPTY_CLIENT_FORM = {
 export default function ClientsPage() {
   const { clients, loading, addClient, updateClient, deleteClient } = useStore();
   const { user } = useAuth();
+  const { showToast } = useToast();
 
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearch = useDeferredValue(searchTerm);
@@ -46,11 +50,27 @@ export default function ClientsPage() {
   const [pendingClientId, setPendingClientId] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [initialFormData, setInitialFormData] = useState(EMPTY_CLIENT_FORM);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'info' | 'error';
     message: string;
   } | null>(null);
   const [formData, setFormData] = useState(EMPTY_CLIENT_FORM);
+
+  const isFormDirty = useMemo(
+    () => JSON.stringify(formData) !== JSON.stringify(initialFormData),
+    [formData, initialFormData]
+  );
+
+  const requestCloseClientModal = () => {
+    if (isSaving) return;
+    if (isFormDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setIsModalOpen(false);
+  };
 
   const formatNit = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 15);
@@ -95,10 +115,10 @@ export default function ClientsPage() {
   const handleOpenModal = (client?: Client) => {
     if (!canManageClients) return;
     setFormError('');
+    setConfirmDiscard(false);
     setStatusBanner(null);
     if (client) {
-      setEditingClient(client);
-      setFormData({
+      const next = {
         commercialName: client.commercialName || '',
         name: client.name || '',
         phone: client.phone || '',
@@ -109,9 +129,13 @@ export default function ClientsPage() {
         ciudad: client.ciudad || '',
         departamento: client.departamento || '',
         nit: client.nit || '',
-      });
+      };
+      setEditingClient(client);
+      setInitialFormData(next);
+      setFormData(next);
     } else {
       setEditingClient(null);
+      setInitialFormData(EMPTY_CLIENT_FORM);
       setFormData(EMPTY_CLIENT_FORM);
     }
     setIsModalOpen(true);
@@ -126,8 +150,10 @@ export default function ClientsPage() {
     try {
       if (editingClient) {
         await updateClient(editingClient.id, formData);
+        showToast(`Cliente "${formData.name.trim()}" actualizado.`, 'success');
       } else {
         await addClient({ ...formData, createdAt: new Date().toISOString() });
+        showToast(`Cliente "${formData.name.trim()}" creado.`, 'success');
       }
       setIsModalOpen(false);
     } catch (err) {
@@ -149,10 +175,11 @@ export default function ClientsPage() {
     try {
       const result = await deleteClient(clientToDelete.id);
       if (result.mode === 'archived') {
-        setStatusBanner({
-          type: 'info',
-          message: `"${clientToDelete.name}" tiene ventas históricas asociadas, por lo que fue archivado para preservar la integridad de sus facturas.`,
-        });
+        const message = `"${clientToDelete.name}" tiene ventas históricas asociadas, por lo que fue archivado para preservar la integridad de sus facturas.`;
+        setStatusBanner({ type: 'info', message });
+        showToast(`"${clientToDelete.name}" fue archivado.`, 'info');
+      } else {
+        showToast(`Cliente "${clientToDelete.name}" eliminado.`, 'success');
       }
       setClientToDelete(null);
     } catch (err) {
@@ -180,7 +207,7 @@ export default function ClientsPage() {
               onClick={() => handleOpenModal()}
               className="btn btn-primary h-11 self-start md:self-auto"
             >
-              <Plus className="w-5 h-5" />
+              <Plus className="w-5 h-5" aria-hidden="true" />
               Nuevo Cliente
             </button>
           )}
@@ -192,22 +219,22 @@ export default function ClientsPage() {
             className={
               statusBanner.type === 'error'
                 ? 'p-4 bg-red-50 border border-red-200 text-danger rounded-2xl text-sm'
-                : 'p-4 bg-[#f5f6f4] border border-[#c6ccc8] text-main rounded-2xl text-sm'
+                : 'p-4 bg-surface-subtle border border-border-card text-main rounded-2xl text-sm'
             }
           >
             {statusBanner.message}
           </div>
         )}
 
-        <div className="flex items-center gap-3 bg-white p-2 rounded-2xl border border-[#c6ccc8] shadow-sm focus-within:ring-2 focus-within:ring-terracota">
+        <div className="flex items-center gap-3 bg-white p-2 rounded-2xl border border-border shadow-sm focus-within:ring-2 focus-within:ring-terracota">
           <div className="ml-3 text-muted">
-            <Search className="w-5 h-5" />
+            <Search className="w-5 h-5" aria-hidden="true" />
           </div>
           <input
             type="text"
             aria-label="Buscar clientes"
             placeholder="Buscar por nombre comercial, contacto, ciudad, teléfono o NIT..."
-            className="flex-1 bg-transparent border-none p-2 text-main text-sm rounded-lg"
+            className="flex-1 bg-transparent border-none p-2 text-main text-base sm:text-sm rounded-lg"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -218,7 +245,7 @@ export default function ClientsPage() {
               onClick={() => setSearchTerm('')}
               className="btn-icon mr-1"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -357,8 +384,34 @@ export default function ClientsPage() {
                           colSpan={canManageClients ? 5 : 4}
                           className="p-12 text-center text-muted"
                         >
-                          <UserPlus className="w-12 h-12 mx-auto mb-3 opacity-30" />
-                          No se encontraron clientes.
+                          <div className="space-y-3">
+                            <UserPlus className="w-12 h-12 mx-auto opacity-30" aria-hidden="true" />
+                            <p>
+                              {searchTerm
+                                ? `No se encontraron clientes para "${searchTerm}".`
+                                : 'Aún no hay clientes registrados.'}
+                            </p>
+                            {searchTerm ? (
+                              <button
+                                type="button"
+                                onClick={() => setSearchTerm('')}
+                                className="btn btn-ghost mx-auto text-xs"
+                              >
+                                Limpiar búsqueda
+                              </button>
+                            ) : (
+                              canManageClients && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenModal()}
+                                  className="btn btn-primary mx-auto text-xs"
+                                >
+                                  <Plus className="w-4 h-4" aria-hidden="true" />
+                                  Crear primer cliente
+                                </button>
+                              )
+                            )}
+                          </div>
                         </td>
                       </tr>
                     )}
@@ -409,7 +462,7 @@ export default function ClientsPage() {
                       )}
                     </div>
 
-                    <div className="pt-2 border-t border-[#c6ccc8] flex flex-col gap-2 text-xs text-muted">
+                    <div className="pt-2 border-t border-border-card flex flex-col gap-2 text-xs text-muted">
                       {cleanTel && (
                         <a
                           href={`tel:${cleanTel}`}
@@ -448,9 +501,33 @@ export default function ClientsPage() {
                 );
               })}
               {filteredClients.length === 0 && (
-                <div className="glass-card p-12 text-center text-muted">
-                  <UserPlus className="w-12 h-12 mx-auto mb-3 opacity-30" />
-                  No se encontraron clientes.
+                <div className="glass-card p-12 text-center text-muted space-y-3">
+                  <UserPlus className="w-12 h-12 mx-auto opacity-30" aria-hidden="true" />
+                  <p>
+                    {searchTerm
+                      ? `No se encontraron clientes para "${searchTerm}".`
+                      : 'Aún no hay clientes registrados.'}
+                  </p>
+                  {searchTerm ? (
+                    <button
+                      type="button"
+                      onClick={() => setSearchTerm('')}
+                      className="btn btn-ghost mx-auto text-xs"
+                    >
+                      Limpiar búsqueda
+                    </button>
+                  ) : (
+                    canManageClients && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenModal()}
+                        className="btn btn-primary mx-auto text-xs"
+                      >
+                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        Crear primer cliente
+                      </button>
+                    )
+                  )}
                 </div>
               )}
             </div>
@@ -461,11 +538,11 @@ export default function ClientsPage() {
       {isModalOpen && (
         <Modal
           labelledBy="client-modal-title"
-          onClose={() => !isSaving && setIsModalOpen(false)}
+          onClose={requestCloseClientModal}
           overlayClassName="p-3 sm:p-4"
           className="rounded-2xl lg:rounded-[28px] max-w-lg max-h-[90vh] flex flex-col"
         >
-          <div className="flex justify-between items-center px-6 sm:px-8 pt-5 sm:pt-6 pb-3 sm:pb-4 shrink-0 border-b border-[#c6ccc8]">
+          <div className="flex justify-between items-center px-6 sm:px-8 pt-5 sm:pt-6 pb-3 sm:pb-4 shrink-0 border-b border-border-card">
             <h2 id="client-modal-title" className="text-xl sm:text-[24px] font-serif text-main">
               {editingClient ? 'Editar Cliente' : 'Nuevo Cliente'}
             </h2>
@@ -473,15 +550,21 @@ export default function ClientsPage() {
               type="button"
               aria-label="Cerrar modal de cliente"
               disabled={isSaving}
-              onClick={() => setIsModalOpen(false)}
+              onClick={requestCloseClientModal}
               className="btn-icon"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
           <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
             <div className="px-6 sm:px-8 py-4 space-y-5 overflow-y-auto flex-1">
+              {confirmDiscard && (
+                <UnsavedChangesBar
+                  onKeepEditing={() => setConfirmDiscard(false)}
+                  onDiscard={() => setIsModalOpen(false)}
+                />
+              )}
               {formError && (
                 <div
                   role="alert"
@@ -507,7 +590,7 @@ export default function ClientsPage() {
                     <input
                       id="commercialName"
                       type="text"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="Ej: Mäka Baby"
                       value={formData.commercialName}
                       onChange={(e) =>
@@ -522,7 +605,7 @@ export default function ClientsPage() {
                     <input
                       id="contactName"
                       type="text"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="Ej: María Restrepo"
                       required
                       value={formData.name}
@@ -540,7 +623,7 @@ export default function ClientsPage() {
                       id="nit"
                       type="text"
                       inputMode="numeric"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="1.234.567.890"
                       value={formData.nit}
                       onChange={(e) =>
@@ -555,7 +638,7 @@ export default function ClientsPage() {
                     <input
                       id="phone"
                       type="tel"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="(300) 0000000"
                       required
                       value={formData.phone}
@@ -573,7 +656,7 @@ export default function ClientsPage() {
                   <input
                     id="clientEmail"
                     type="email"
-                    className="form-control py-2.5 text-sm"
+                    className="form-control py-2.5"
                     placeholder="nombre@correo.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
@@ -596,7 +679,7 @@ export default function ClientsPage() {
                   <input
                     id="address"
                     type="text"
-                    className="form-control py-2.5 text-sm"
+                    className="form-control py-2.5"
                     placeholder="Calle 123 #45-67"
                     value={formData.address}
                     onChange={(e) => setFormData({ ...formData, address: e.target.value })}
@@ -611,7 +694,7 @@ export default function ClientsPage() {
                     <input
                       id="complemento"
                       type="text"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="Ej: Apto 101, Torre 2"
                       value={formData.complemento}
                       onChange={(e) =>
@@ -626,7 +709,7 @@ export default function ClientsPage() {
                     <input
                       id="barrio"
                       type="text"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="Ej: El Poblado"
                       value={formData.barrio}
                       onChange={(e) => setFormData({ ...formData, barrio: e.target.value })}
@@ -642,7 +725,7 @@ export default function ClientsPage() {
                     <input
                       id="ciudad"
                       type="text"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="Ej: Bogotá"
                       value={formData.ciudad}
                       onChange={(e) => setFormData({ ...formData, ciudad: e.target.value })}
@@ -655,7 +738,7 @@ export default function ClientsPage() {
                     <input
                       id="departamento"
                       type="text"
-                      className="form-control py-2.5 text-sm"
+                      className="form-control py-2.5"
                       placeholder="Ej: Cundinamarca"
                       value={formData.departamento}
                       onChange={(e) =>
@@ -667,11 +750,11 @@ export default function ClientsPage() {
               </div>
             </div>
 
-            <div className="flex justify-between items-center px-6 sm:px-8 py-4 border-t border-[#c6ccc8] shrink-0 bg-white rounded-b-2xl lg:rounded-b-[28px] gap-3">
+            <div className="flex justify-between items-center px-6 sm:px-8 py-4 border-t border-border-card shrink-0 bg-white rounded-b-2xl lg:rounded-b-[28px] gap-3">
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={() => setIsModalOpen(false)}
+                onClick={requestCloseClientModal}
                 className="btn btn-ghost h-11 text-sm"
               >
                 Cancelar
@@ -681,6 +764,7 @@ export default function ClientsPage() {
                 disabled={isSaving}
                 className="btn btn-primary px-6 h-11 text-sm"
               >
+                {isSaving && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
                 {isSaving
                   ? 'Guardando...'
                   : editingClient
@@ -720,6 +804,7 @@ export default function ClientsPage() {
               onClick={confirmDeleteClient}
               className="btn bg-danger text-white hover:opacity-90 h-11"
             >
+              {pendingClientId && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {pendingClientId ? 'Procesando...' : 'Confirmar'}
             </button>
           </div>

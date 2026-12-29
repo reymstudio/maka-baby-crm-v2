@@ -21,7 +21,26 @@
   --color-terracota: #8B4E47;
   --color-border: #8E9692;
   --color-border-subtle: #DDE2DF;
+  --color-border-card: #C6CCC8;
   --color-focus: #1D4ED8;
+
+  /* Superficies semánticas y paleta editorial del Dashboard */
+  --color-surface-sage: #E4EADF;
+  --color-surface-sage-strong: #D2DBCE;
+  --color-surface-rose: #F8E1E1;
+  --color-surface-warm: #FDF4EB;
+  --color-surface-subtle: #F5F6F4;
+  --color-surface-hover: #F8F6F3;
+  --color-surface-item: #F0E8E4;
+  --color-heading-sage: #3A3F3B;
+  --color-body-sage: #4B514E;
+
+  /* Barras de gráficos verificadas >= 3:1 sobre track #E3E3DB (WCAG 1.4.11) */
+  --color-chart-1: #8B4E47;
+  --color-chart-2: #5C6D63;
+  --color-chart-3: #8C786A;
+  --color-chart-4: #65776D;
+  --color-chart-avg: #6D7973;
 
   --shadow-glass: 0 8px 20px 0 rgba(0, 0, 0, 0.05);
 
@@ -49,6 +68,12 @@
   :focus-visible {
     outline: 3px solid var(--color-focus);
     outline-offset: 2px;
+  }
+
+  /* Tailwind CSS v4 quita cursor:pointer por defecto en botones */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
   }
 }
 
@@ -78,7 +103,38 @@
   }
 
   .form-control {
-    @apply w-full px-4 py-3 bg-background border border-border rounded-xl focus:border-primary focus:bg-white transition-all;
+    @apply w-full px-4 py-3 bg-background border border-border rounded-xl text-base sm:text-sm focus:border-primary focus:bg-white transition-all;
+  }
+}
+
+@keyframes modal-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-scale-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

@@ -114,7 +114,7 @@ export function Modal({
   return (
     <div
       className={cn(
-        'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm print:hidden',
+        'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/30 backdrop-blur-sm animate-[modal-fade-in_150ms_ease-out] print:hidden',
         overlayClassName
       )}
       onClick={() => onCloseRef.current()}
@@ -126,7 +126,10 @@ export function Modal({
         aria-labelledby={labelledBy}
         aria-describedby={describedBy}
         tabIndex={-1}
-        className={cn('bg-white shadow-2xl w-full focus-visible:outline-none', className)}
+        className={cn(
+          'bg-white shadow-2xl w-full animate-[modal-scale-in_180ms_cubic-bezier(0.16,1,0.3,1)] focus-visible:outline-none',
+          className
+        )}
         onClick={(e) => e.stopPropagation()}
       >
         {children}

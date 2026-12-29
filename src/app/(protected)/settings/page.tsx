@@ -15,11 +15,13 @@ import {
   Save,
   Eye,
   EyeOff,
+  Loader2,
   Truck,
 } from 'lucide-react';
 import { APP_CONFIG, USER_ROLES } from '@/config/app.config';
 import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/hooks/useStore';
+import { useToast } from '@/components/ui/Toast';
 import { auth, db } from '@/lib/firebase';
 import { validatePasswordPolicy } from '@/lib/validation';
 import { getFriendlyFirebaseError } from '@/lib/firebase-errors';
@@ -32,6 +34,7 @@ function CompanyProfileForm({
   initial: CompanyProfile | null;
   onSave: (profile: Partial<CompanyProfile>) => Promise<CompanyProfile>;
 }) {
+  const { showToast } = useToast();
   const [senderName, setSenderName] = useState(initial?.senderName ?? '');
   const [addressLine1, setAddressLine1] = useState(initial?.addressLine1 ?? '');
   const [addressLine2, setAddressLine2] = useState(initial?.addressLine2 ?? '');
@@ -50,6 +53,7 @@ function CompanyProfileForm({
     try {
       await onSave({ senderName, addressLine1, addressLine2, city, phone });
       setCompanySuccess('Datos de remitente para etiquetas guardados correctamente.');
+      showToast('Datos de remitente guardados.', 'success');
     } catch (err: unknown) {
       setCompanyError(
         err instanceof Error && !('code' in err)
@@ -167,7 +171,11 @@ function CompanyProfileForm({
 
         <div className="pt-2">
           <button type="submit" disabled={savingCompany} className="btn btn-primary h-11 text-sm">
-            <Save className="w-4 h-4" />
+            {savingCompany ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Save className="w-4 h-4" aria-hidden="true" />
+            )}
             {savingCompany ? 'Guardando...' : 'Guardar Remitente'}
           </button>
         </div>
@@ -183,6 +191,7 @@ function UserProfileForm({
   user: NonNullable<ReturnType<typeof useAuth>['user']>;
   isReadOnlyRole: boolean;
 }) {
+  const { showToast } = useToast();
   const [name, setName] = useState(user.name || '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -246,6 +255,7 @@ function UserProfileForm({
       }
 
       setSuccess('¡Perfil actualizado con éxito!');
+      showToast('Perfil actualizado correctamente.', 'success');
       setCurrentPassword('');
       setNewPassword('');
     } catch (err: unknown) {
@@ -372,7 +382,11 @@ function UserProfileForm({
             className="btn btn-primary w-full justify-center h-11 sm:h-12 text-sm sm:text-base"
             disabled={loadingProfile || isReadOnlyRole}
           >
-            <Save className="w-5 h-5" />
+            {loadingProfile ? (
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+            ) : (
+              <Save className="w-5 h-5" aria-hidden="true" />
+            )}
             {loadingProfile ? 'Guardando...' : 'Guardar Cambios'}
           </button>
         </div>

@@ -8,7 +8,7 @@ export default function GlobalError({
 }) {
   return (
     <html lang="es">
-      <body className="min-h-screen flex items-center justify-center bg-[#FBF9F4] text-[#31332E] p-6 font-sans">
+      <body className="min-h-dvh flex items-center justify-center bg-[#FBF9F4] text-[#31332E] p-6 font-sans">
         <div
           role="alert"
           className="bg-white border border-[#8E9692] rounded-3xl max-w-md w-full p-8 text-center space-y-4 shadow-lg"
